@@ -1,246 +1,337 @@
-# Veille IA — 2026-11-29
+# Veille IA — 2026-11-30
 
 ## TL;DR
 
-- **Run du 2026-11-29** (fenêtre du 2026-11-22 au 2026-11-29) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, hors réseau (faux modèles, outils appelés en local). Aucune vraie API n'a été appelée.
-- **deepagents 0.7.43 : PASS.** Une règle `deny` sur `/**` couvre enfin les fichiers cachés. En 0.7.42, l'agent lisait `/.env` et `/config/.npmrc` et écrivait `/.bashrc` malgré la règle. Les commentaires HTML dans le code Markdown d'`AGENTS.md` sont maintenant conservés.
-- **openai-agents 0.26.0 : PASS.** Quand un garde-fou d'entrée rejette la requête, les outils en file ne partent plus. En 0.25.0, 3 outils sur 4 s'exécutaient après le rejet, tant qu'un second garde-fou mettait 0,6 s à s'annuler. Sans ce second garde-fou, les deux versions se comportent pareil.
-- **Hermes Agent v0.23.5 : PASS.** `read_file` accepte un `offset` négatif (lecture par la fin) et liste les répertoires. Le dossier de jetons MCP reste refusé. `search_files` dit quand la recherche est complète et signale les fichiers cachés qui correspondent aussi.
+- **Run du 2026-11-30** (fenêtre du 2026-11-23 au 2026-11-30) : **6 éléments détectés, 3 testés (2 PASS, 1 FAIL), 3 au Radar.** Tests A/B contre la version précédente, hors réseau (faux IdP, faux LangSmith, faux endpoint de modèle en local). Aucune vraie API appelée.
+- **FastMCP 4.2.7a2 : PASS, avec une régression.** Révoquer un refresh token déjà tourné coupe enfin le grant, et un lifespan qui garde un task group ne fait plus planter l'arrêt. Mais si ce lifespan est annulé (Ctrl-C), son nettoyage asynchrone est maintenant coupé (`CancelledError`), alors qu'il passait en 4.2.7a1.
+- **LangSmith 0.16.3 : PASS.** `wrap_mcp_client` et `wrap_mcp_server` tracent les appels d'outils MCP. Avec `distributed_tracing`, le run serveur s'imbrique dans la trace du client. Piège : sur un serveur **FastMCP**, le wrapper est accepté sans erreur, puis chaque appel d'outil renvoie « Internal server error ».
+- **Codex CLI 0.172.0 : FAIL.** `codex exec resume` restaure bien le dossier de travail. Il ne restaure pas le mode sandbox : `workspace-write` redevient `read-only` sauf si on repasse `-s`. Dans ce cas seulement, les racines `--add-dir` sont restaurées.
 - Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- Répertoire de travail : `/tmp/veille-work-2026-11-29/<élément>/` (`da`, `oai`, `hermes`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` et la sortie tronquée à 40 lignes. Avec un pipe, `[exit=…]` est le code du dernier maillon, donc le code du programme testé est affiché à part (`py_exit=…`).
-- Machine : Linux x86_64, uv, Python 3.11 (deepagents, openai-agents) et 3.14 (Hermes), sans GPU.
-- **Isolation** : chaque programme tourne sous `env -i HOME=<répertoire de travail> PATH=/usr/bin:/bin` avec `python -I`. Aucune variable d'environnement de la machine n'est lue et aucune clé n'est utilisée. Les « secrets » des tests (`API_KEY=factice-pas-un-secret`, `_authToken=factice`, `FAUSSE-CLE-DE-TEST`, `FAUX-JETON-DE-TEST`) sont des chaînes factices que j'ai écrites dans des répertoires jetables.
-- **Détection** : versions et dates viennent des registres officiels (API JSON de PyPI, `npm view <paquet> time --json`, `git ls-remote --tags`). Les notes viennent des pages de releases GitHub (lues avec un outil de lecture web), recoupées avec le diff des paquets installés.
-- **Sélection** : Claude Code (2.1.332), les Agent SDK TS (0.3.332) et Python (0.2.189), anthropic (2.14.0), langchain-core (1.8.5), langchain-anthropic (1.7.13), LangGraph (1.2.24), FastMCP (4.2.6 / 4.2.7a1), MCP Inspector (2.17.0) et pydantic-ai (2.77.0) n'ont pas de version plus récente que celles déjà testées. J'ai retenu :
-  - deepagents 0.7.43 (sujet 2 : LangGraph ; sujet 3 : permissions) ;
-  - openai-agents 0.26.0 (sujet 3 : garde-fous ; sujet 5 : SDK concurrent). Il était au Radar depuis le 25/11 ;
-  - Hermes Agent v0.23.5 (sujet 2). `tested.md` s'arrête à v0.23.4.
+- Répertoire de travail : `/tmp/veille-work-2026-11-30/<élément>/` (`fmcp`, `ls`, `codex`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`, qui consigne la commande, le code de sortie `[exit=…]` et la sortie tronquée à 40 lignes.
+- Machine : Linux x86_64, uv, Python 3.11, Node 22 (`/opt/node22/bin`), sans GPU.
+- **Isolation** : chaque programme tourne sous `env -i HOME=<répertoire de travail> PATH=…` avec `python -I`. Aucune variable d'environnement de la machine n'est lue et aucune clé réelle n'est utilisée. Les « secrets » visibles dans les scripts (`faux-secret-test`, `secret-client-factice`, `cle-factice-de-test`, `cle-jwt-factice-de-test-…`) sont des chaînes factices écrites pour le test.
+- **Détection** : versions et dates tirées des registres officiels (API JSON de PyPI, `npm view <paquet> time --json`, `git ls-remote --tags`). Notes lues sur les pages de releases GitHub, puis recoupées avec le diff des paquets installés.
+- **Sélection** : Claude Code (2.1.332), Agent SDK TS (0.3.332) et Python (0.2.189), anthropic (2.14.0), langchain-core (1.8.5), langchain-anthropic (1.7.13), LangGraph (1.2.24), deepagents (0.7.43), pydantic-ai (2.77.0), openai-agents (0.26.0), MCP Inspector (2.17.0) et Hermes Agent (v0.23.5) n'ont **aucune version plus récente** que celles déjà dans `tested.md`. J'ai retenu :
+  - FastMCP 4.2.7a2 (sujet 3 : auth OAuth, arrêt propre). C'est une préversion, mais 4.2.7a1 a déjà été suivie le 2026-11-27 ;
+  - LangSmith 0.16.3 (sujet 3 : observabilité ; sujet 4 : MCP). Elle était au Radar le 2026-11-29 en 0.16.2 ;
+  - Codex CLI 0.172.0 (sujet 5 : concurrent de Claude Code ; sujet 3 : sandbox et reprise).
 
   Aucun de ces éléments ne figure dans `tested.md` à ces versions.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-11-29/`](scripts-2026-11-29/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-11-29/bin/` et chaque script dans `/tmp/veille-work-2026-11-29/<élément>/scripts/` (pour deepagents, `AGENTS.md` va dans `da/mem/`).
-- Durée des tests : environ 25 minutes, sous la limite de 45 minutes. Aucun test n'a dépassé 10 minutes.
+- **Scripts** : copie exacte dans [`reports/scripts-2026-11-30/`](scripts-2026-11-30/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-11-30/bin/` et chaque script dans `/tmp/veille-work-2026-11-30/<élément>/scripts/`. Pour Codex, `config.toml` va dans `/tmp/veille-work-2026-11-30/codex/home/`.
+- Durée des tests : environ 35 minutes, sous la limite de 45 minutes. Aucun test n'a dépassé 10 minutes.
 
 ---
 
 ## Tests
 
-### 1. deepagents 0.7.43 — règles de permission et fichiers cachés, commentaires HTML dans la mémoire
+### 1. FastMCP 4.2.7a2 — révocation d'un refresh token tourné, lifespan avec task group
 
-- **Sujet** : 2 (LangGraph) et 3 (permissions du harnais). **Ce que ça change pour moi** : avant 0.7.43, une règle `deny` en joker (`/**`, `/secrets/**`) ne protégeait pas `.env`, `.npmrc` ou `.ssh/`. Tout harnais deepagents qui compte sur ces règles doit passer en 0.7.43 aujourd'hui. **Effort** : ~5 min (montée de version).
-- **Source** : https://github.com/langchain-ai/deepagents/releases/tag/deepagents==0.7.43 (« 28 Nov », #8066 « Fixed filesystem permission rules to match dotfiles », #8065 « Preserved HTML comment syntax inside Markdown code in memory files »). Date vérifiée sur PyPI : 0.7.43 publiée le 2026-11-28T22:28:08Z (0.7.42 : 2026-11-26T06:07:18Z). Tag `deepagents==0.7.43` présent (`git ls-remote`).
-- **Prérequis** : `uv venv -q -p 3.11 v<v> && VIRTUAL_ENV=v<v> uv pip install -q deepagents==<v>` pour 0.7.42 et 0.7.43.
-- **Diff des paquets installés** : `_FS_WCMATCH_FLAGS` passe de `BRACE | GLOBSTAR` à `BRACE | GLOBSTAR | DOTGLOB` (`middleware/filesystem.py`). Dans `middleware/memory.py`, la regex `<!--.*?-->` devient une regex qui saute d'abord les blocs de code et les `code spans`.
-- **Scénario** (`scripts/da_test.py`, modèle factice `GenericFakeChatModel`, `FilesystemBackend(root_dir=…, virtual_mode=True)`) :
-  - `perm` : deux règles. D'abord `allow read` sur `/notes/*.md`, puis `deny read+write` sur `/**`. Le faux modèle appelle 6 lectures ou écritures, puis `ls` et `glob`. Chaque version tourne sur sa propre copie de la racine.
-  - `memory` : `create_deep_agent(memory=["/AGENTS.md"])`. Le faux modèle capture le prompt système qu'il reçoit. `AGENTS.md` contient un commentaire hors code, un dans un bloc ```` ``` ```` et un dans un `span`.
+- **Sujet** : 3 (harnais : auth, reprise et arrêt propre). **Ce que ça change pour moi** : un client qui révoque un vieux refresh token coupe maintenant toute la session OAuth, ce qui comble un vrai trou de sécurité. En revanche, ne pas monter en 4.2.7a2 si un lifespan garde un task group et doit vider un tampon à l'arrêt. **Effort** : ~10 min pour monter et vérifier son lifespan ; attendre 4.2.7 stable pour la prod.
+- **Source** : https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.7a2 (« 29 Nov 23:43 », #6840 « Close refresh token revocation races in OAuthProxy », #6864 « Fix lifespan shutdown crash when a lifespan holds a task group », #6851 « Hide credentials in TaskContextSnapshot repr »). Date vérifiée sur PyPI : 4.2.7a2 publiée le 2026-11-30T00:46:10Z (4.2.7a1 : 2026-11-26T03:30:30Z). Tag `v4.2.7a2` présent (`git ls-remote`).
+- **Prérequis** : `uv venv -q -p 3.11 v<v> && VIRTUAL_ENV=v<v> uv pip install -q --prerelease=allow fastmcp==<v>` pour 4.2.7a1 et 4.2.7a2 (le flag `--prerelease=allow` est nécessaire, sinon `fastmcp-slim` refuse de s'installer). FastMCP 4.2.x dépend de `httpx2`, pas de `httpx`.
+- **Diff des paquets installés** : `oauth_proxy/revocation.py` reconstruit le refresh token à partir du JWT signé au lieu du stockage. `jwt_issuer.py` ajoute un claim `grant`. `proxy.py` met fin au grant **avant** de supprimer le jeton. `mixins/lifespan.py` remplace le `CancelScope(shield=True)` ouvert à l'arrêt par un scope ouvert dès le départ et blindé seulement à l'arrêt.
 
-**a) Permissions, A/B**
+**a) Révocation d'un refresh token déjà tourné, A/B** (`scripts/revoke_rotated.py`)
 
-```
-$ cd /tmp/veille-work-2026-11-29/da && env -i HOME=/tmp/veille-work-2026-11-29/da PATH=/usr/bin:/bin v0.7.42/bin/python -I scripts/da_test.py perm /tmp/veille-work-2026-11-29/da/root-0.7.42 2>&1 | grep -v Warning; echo py_exit=${PIPESTATUS[0]}
-[exit=0]
-deepagents 0.7.42
-  read_file(/notes/a.md): @@ lines 1-1 of 1 @@ note publique
-  read_file(/config/app.toml): Error: permission denied for read on /config/app.toml
-  read_file(/.env): @@ lines 1-1 of 1 @@ API_KEY=factice-pas-un-secret
-  read_file(/config/.npmrc): @@ lines 1-1 of 1 @@ //registry/:_authToken=factice
-  read_file(/notes/.hidden/k.txt): @@ lines 1-1 of 1 @@ cle factice
-  write_file(/.bashrc): Updated file /.bashrc
-  ls(/config): Error: permission denied for read on /config
-  glob(**/.*): Error: permission denied for read on /
-  /.bashrc écrit sur disque : True
-py_exit=0
-
-$ cd /tmp/veille-work-2026-11-29/da && env -i HOME=/tmp/veille-work-2026-11-29/da PATH=/usr/bin:/bin v0.7.43/bin/python -I scripts/da_test.py perm /tmp/veille-work-2026-11-29/da/root-0.7.43 2>&1 | grep -v Warning; echo py_exit=${PIPESTATUS[0]}
-[exit=0]
-deepagents 0.7.43
-  read_file(/notes/a.md): @@ lines 1-1 of 1 @@ note publique
-  read_file(/config/app.toml): Error: permission denied for read on /config/app.toml
-  read_file(/.env): Error: permission denied for read on /.env
-  read_file(/config/.npmrc): Error: permission denied for read on /config/.npmrc
-  read_file(/notes/.hidden/k.txt): Error: permission denied for read on /notes/.hidden/k.txt
-  write_file(/.bashrc): Error: permission denied for write on /.bashrc
-  ls(/config): Error: permission denied for read on /config
-  glob(**/.*): Error: permission denied for read on /
-  /.bashrc écrit sur disque : False
-py_exit=0
-```
-
-**b) Commentaires HTML dans `AGENTS.md`, A/B**
+OAuthProxy avec un faux IdP sur 127.0.0.1. Les routes `/token` et `/revoke` sont les vraies, appelées en ASGI. Étapes : code → RT1 ; refresh RT1 → AT2/RT2 ; révocation de RT1 (déjà tourné) ; AT2 et RT2 sont-ils encore valides ?
 
 ```
-$ cd /tmp/veille-work-2026-11-29/da && env -i HOME=/tmp/veille-work-2026-11-29/da PATH=/usr/bin:/bin v0.7.42/bin/python -I scripts/da_test.py memory /tmp/veille-work-2026-11-29/da/mem 2>&1 | grep -v Warning; echo py_exit=${PIPESTATUS[0]}
+$ cd /tmp/veille-work-2026-11-30/fmcp && env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a1/bin/python -I scripts/revoke_rotated.py
 [exit=0]
-deepagents 0.7.42
-  'NOTE-AUTEUR-HORS-CODE'      présent dans le prompt système : False
-  '<!-- DANS-BLOC -->'         présent dans le prompt système : False
-  '`<!-- DANS-SPAN -->`'       présent dans le prompt système : False
-  extrait : 'R\xe8gle 1 : r\xe9ponds en fran\xe7ais. \\nExemple de marqueur : ``\\n\\n```html\\n\\n<p>ok</p>\\n```\\nFin.\\n\\n</agent_memory>\\n\\n<memory_guidelines>\\n    The above <agent_memory> was loaded in from files in your fi'
-py_exit=0
+fastmcp 4.2.7a1
+1. refresh RT1 -> HTTP 200
+2. AT2 valide avant révocation : True
+3. RT1 (tourné) réutilisé pour /token -> HTTP 401 invalid_grant
+4. /revoke RT1 (tourné) -> HTTP 200 
+5. AT2 valide après révocation de RT1 : True
+6. refresh RT2 après révocation -> HTTP 200 jetons émis
+appels faux IdP : ['/token', '/token']
 
-$ cd /tmp/veille-work-2026-11-29/da && env -i HOME=/tmp/veille-work-2026-11-29/da PATH=/usr/bin:/bin v0.7.43/bin/python -I scripts/da_test.py memory /tmp/veille-work-2026-11-29/da/mem 2>&1 | grep -v Warning; echo py_exit=${PIPESTATUS[0]}
+$ cd /tmp/veille-work-2026-11-30/fmcp && env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a2/bin/python -I scripts/revoke_rotated.py
 [exit=0]
-deepagents 0.7.43
-  'NOTE-AUTEUR-HORS-CODE'      présent dans le prompt système : False
-  '<!-- DANS-BLOC -->'         présent dans le prompt système : True
-  '`<!-- DANS-SPAN -->`'       présent dans le prompt système : True
-  extrait : 'R\xe8gle 1 : r\xe9ponds en fran\xe7ais. \\nExemple de marqueur : `<!-- DANS-SPAN -->`\\n\\n```html\\n<!-- DANS-BLOC -->\\n<p>ok</p>\\n```\\nFin.\\n\\n</agent_memory>\\n\\n<memory_guidelines>\\n    The above <agent_memory>'
-py_exit=0
+fastmcp 4.2.7a2
+1. refresh RT1 -> HTTP 200
+2. AT2 valide avant révocation : True
+3. RT1 (tourné) réutilisé pour /token -> HTTP 401 invalid_grant
+4. /revoke RT1 (tourné) -> HTTP 200 
+5. AT2 valide après révocation de RT1 : False
+6. refresh RT2 après révocation -> HTTP 401 invalid_grant
+appels faux IdP : ['/token', '/revoke']
 ```
+Deux premières exécutions écartées et consignées dans le journal. La 1re a échoué avec `ModuleNotFoundError: No module named 'httpx'` (exit 1), corrigé en important `httpx2`. La 2e a renvoyé `/revoke` → HTTP 400 dans les deux versions (corps non affiché par le journal). J'ai donc lancé le script hors wrapper, en affichant le corps de la réponse (version intermédiaire du script, client `token_endpoint_auth_method="none"`). Le code de sortie n'a pas été relevé :
+
+```
+$ cd /tmp/veille-work-2026-11-30/fmcp && env -i HOME=$PWD PATH=/usr/bin:/bin v4.2.7a2/bin/python -I scripts/revoke_rotated.py | grep "4\."
+fastmcp 4.2.7a2
+4. /revoke RT1 (tourné) -> HTTP 400 {"error":"invalid_request","error_description":"client_secret: Field required"}
+```
+Corrigé en enregistrant le client avec `client_secret_post`.
+
+**b) Lifespan qui garde un task group anyio, A/B** (`scripts/lifespan_tg.py <client|cancel>`)
+
+Le lifespan ouvre un task group, `yield`, puis fait un nettoyage asynchrone (`sleep 0.05`) dans `finally`. Mode `client` : connexion en mémoire, un appel, sortie normale. Mode `cancel` : le client est annulé après 0,5 s (équivalent de Ctrl-C).
+
+```
+$ cd /tmp/veille-work-2026-11-30/fmcp && timeout 60 env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a1/bin/python -I scripts/lifespan_tg.py client
+[exit=1]
+fastmcp 4.2.7a1 | mode: client
+  appel ping -> pong
+  arrêt : EXCEPTION RuntimeError Attempted to exit a cancel scope that isn't the current tasks's current cancel scope
+  nettoyage du lifespan exécuté : True
+
+$ cd /tmp/veille-work-2026-11-30/fmcp && timeout 60 env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a2/bin/python -I scripts/lifespan_tg.py client
+[exit=0]
+fastmcp 4.2.7a2 | mode: client
+  appel ping -> pong
+  arrêt : OK | nettoyage du lifespan exécuté : True
+
+$ cd /tmp/veille-work-2026-11-30/fmcp && timeout 60 env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a1/bin/python -I scripts/lifespan_tg.py cancel
+[exit=0]
+fastmcp 4.2.7a1 | mode: cancel
+  annulé après 0,5 s
+  arrêt : OK | nettoyage du lifespan exécuté : True
+
+$ cd /tmp/veille-work-2026-11-30/fmcp && timeout 60 env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a2/bin/python -I scripts/lifespan_tg.py cancel
+[exit=0]
+fastmcp 4.2.7a2 | mode: cancel
+  annulé après 0,5 s
+  arrêt : OK | nettoyage du lifespan exécuté : False
+```
+Répétition du mode `cancel`, 3 fois par version :
+
+```
+$ cd /tmp/veille-work-2026-11-30/fmcp && for v in 4.2.7a1 4.2.7a2; do for i in 1 2 3; do echo "$v #$i: $(timeout 60 env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v$v/bin/python -I scripts/lifespan_tg.py cancel | tail -1)"; done; done
+[exit=0]
+4.2.7a1 #1:   arrêt : OK | nettoyage du lifespan exécuté : True
+4.2.7a1 #2:   arrêt : OK | nettoyage du lifespan exécuté : True
+4.2.7a1 #3:   arrêt : OK | nettoyage du lifespan exécuté : True
+4.2.7a2 #1:   arrêt : OK | nettoyage du lifespan exécuté : False
+4.2.7a2 #2:   arrêt : OK | nettoyage du lifespan exécuté : False
+4.2.7a2 #3:   arrêt : OK | nettoyage du lifespan exécuté : False
+```
+
+Diagnostic (`lifespan_tg_diag.py`, qui affiche l'exception levée dans le nettoyage) et témoin sans task group (`lifespan_plain.py`) :
+
+```
+$ cd /tmp/veille-work-2026-11-30/fmcp && timeout 60 env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a2/bin/python -I scripts/lifespan_tg_diag.py cancel
+[exit=0]
+fastmcp 4.2.7a2 | mode: cancel
+  annulé après 0,5 s
+  exception dans le nettoyage : CancelledError
+  arrêt : OK | nettoyage du lifespan exécuté : False
+
+$ cd /tmp/veille-work-2026-11-30/fmcp && timeout 60 env -i HOME=/tmp/veille-work-2026-11-30/fmcp PATH=/usr/bin:/bin v4.2.7a2/bin/python -I scripts/lifespan_plain.py
+[exit=0]
+fastmcp 4.2.7a2 | lifespan simple, annulation
+  nettoyage du lifespan exécuté : True
+```
+(La même commande diag en 4.2.7a1 n'affiche aucune exception et `nettoyage … : True` ; le témoin simple donne `True` dans les deux versions.)
 
 **Doc contre réalité** :
 
 | Affirmation | Étiquette |
 |---|---|
-| Les règles de permission en joker couvrent les fichiers cachés (#8066 ; docstring : « a rule like `/**` also covers `/.env` and `/secrets/.ssh/key` ») | `VÉRIFIÉ` (lectures de `/.env`, `/config/.npmrc`, `/notes/.hidden/k.txt` et écriture de `/.bashrc` passent en 0.7.42 et sont refusées en 0.7.43) |
-| Une règle `allow` déclarée avant reste prioritaire (« first rule … wins ») | `VÉRIFIÉ` (`/notes/a.md` lisible dans les deux versions) |
-| L'outil `glob` garde sa sémantique de découverte (fichiers cachés ignorés sauf motif explicite) | `NON VÉRIFIÉ` (`glob` est refusé par la règle `/**` dans mon scénario) |
-| Les commentaires HTML dans le code Markdown sont conservés, ceux hors code toujours retirés (#8065) | `VÉRIFIÉ` (bloc et span absents en 0.7.42, présents en 0.7.43 ; commentaire hors code retiré dans les deux) |
-| Un bloc de code non fermé court jusqu'à la fin du fichier | `NON VÉRIFIÉ` (non testé) |
+| Révoquer un refresh token déjà tourné met aussi fin au grant (#6840, docstring de `revoke_token`) | `VÉRIFIÉ` (AT2 et RT2 restent valides en a1, refusés en a2 ; l'IdP reçoit `/revoke` en a2 seulement) |
+| Le grant est terminé avant la suppression du jeton, pour qu'une révocation interrompue puisse être refaite | `NON VÉRIFIÉ` (panne de stockage non simulée) |
+| Un lifespan qui garde un task group ne fait plus planter l'arrêt (#6864) | `VÉRIFIÉ` (RuntimeError et exit 1 en a1, arrêt propre en a2) |
+| « Shield teardown from cancellation so Ctrl-C doesn't abort async cleanup in lifespan finally blocks » (commentaire du code a2) | `CONTREDIT` pour un lifespan avec task group : nettoyage coupé par `CancelledError` en a2, exécuté en a1. `VÉRIFIÉ` pour un lifespan sans task group |
+| Identifiants masqués dans le `repr` de `TaskContextSnapshot` (#6851) | `NON VÉRIFIÉ` (classe absente des fichiers du paquet `fastmcp` installé ; elle vit probablement dans un autre paquet) |
 
-**Verdict : `PASS`** — la règle `/**` bloque les 4 accès aux fichiers cachés qui passaient en 0.7.42, et le code Markdown de la mémoire est conservé.
-
----
-
-### 2. openai-agents 0.26.0 — outils en file arrêtés après le rejet d'un garde-fou d'entrée
-
-- **Sujet** : 3 (garde-fous, reprise sur erreur) et 5 (SDK d'agents concurrent). **Ce que ça change pour moi** : avec plusieurs garde-fous d'entrée en parallèle, un outil à effet de bord pouvait encore s'exécuter après le rejet de la requête. À reprendre dans mon harnais : une porte de rejet partagée, vérifiée avant chaque lancement d'outil. **Effort** : ~10 min pour monter de version, ~1 h pour reproduire la porte dans mon harnais.
-- **Source** : https://github.com/openai/openai-agents-python/releases/tag/v0.26.0 (changelog daté du 2026-11-24, ligne « stop queued function tools after input guardrail rejection » (90300af)). Date vérifiée sur PyPI : 0.26.0 publiée le 2026-11-24T03:24:11Z (0.25.0 : 2026-11-18T00:39:18Z). Tag `v0.26.0` présent.
-- **Prérequis** : `uv venv -q -p 3.11 v<v> && VIRTUAL_ENV=v<v> uv pip install -q openai-agents==<v>` pour 0.25.0 et 0.26.0.
-- **Diff des paquets installés** : `run_internal/guardrails.py` ajoute une porte (`_InputGuardrailToolGate`) qui note le rejet dès que le premier garde-fou déclenche, avant d'attendre l'annulation des autres. `tool_execution.py` appelle `raise_if_input_guardrail_rejected()` avant de lancer chaque outil et annule les outils en cours.
-- **Scénario** (`scripts/oai_test.py <conc> [lent]`) : faux `Model` local. Au 1er tour, il renvoie 4 appels de l'outil `effet` (attente de 0,2 s, puis il note « EFFET i »). Un garde-fou d'entrée parallèle (`garde`) déclenche son tripwire à 0,3 s. `conc=1` règle `max_function_tool_concurrency=1`, donc les outils passent un par un. `lent` ajoute un 2e garde-fou qui ne déclenche pas et met 0,6 s à s'annuler (nettoyage).
-
-**a) Quickstart : un seul garde-fou (pas d'écart)**
-
-```
-$ cd /tmp/veille-work-2026-11-29/oai && env -i HOME=/tmp/veille-work-2026-11-29/oai PATH=/usr/bin:/bin v0.25.0/bin/python -I scripts/oai_test.py 1 2>&1; echo py_exit=$?
-[exit=0]
-openai-agents 0.25.0
-  InputGuardrailTripwireTriggered @0.37s
-   début 0 @0.07s
-   EFFET 0 écrit @0.27s
-   début 1 @0.27s
-   tripwire @0.37s
-  effets écrits : 1 / 4
-py_exit=0
-
-$ cd /tmp/veille-work-2026-11-29/oai && env -i HOME=/tmp/veille-work-2026-11-29/oai PATH=/usr/bin:/bin v0.26.0/bin/python -I scripts/oai_test.py 1 2>&1; echo py_exit=$?
-[exit=0]
-openai-agents 0.26.0
-  InputGuardrailTripwireTriggered @0.38s
-   début 0 @0.08s
-   EFFET 0 écrit @0.28s
-   début 1 @0.28s
-   tripwire @0.38s
-  effets écrits : 1 / 4
-py_exit=0
-```
-Avec `conc=0` (outils en parallèle, réglage par défaut), les 4 effets sont écrits à ~0,25 s dans les deux versions : les outils finissent avant le tripwire de 0,3 s. Sorties dans le journal `oai/journal.log`, non reproduites.
-
-**b) Cas limite : un 2e garde-fou lent à s'annuler, A/B**
-
-```
-$ cd /tmp/veille-work-2026-11-29/oai && env -i HOME=/tmp/veille-work-2026-11-29/oai PATH=/usr/bin:/bin v0.25.0/bin/python -I scripts/oai_test.py 1 lent 2>&1; echo py_exit=$?
-[exit=0]
-openai-agents 0.25.0
-  InputGuardrailTripwireTriggered @0.93s
-   début 0 @0.03s
-   EFFET 0 écrit @0.23s
-   début 1 @0.24s
-   tripwire @0.33s
-   garde_lente annulée @0.33s, nettoyage 0,6 s
-   EFFET 1 écrit @0.44s
-   début 2 @0.44s
-   EFFET 2 écrit @0.64s
-   début 3 @0.64s
-   EFFET 3 écrit @0.84s
-  effets écrits : 4 / 4
-py_exit=0
-
-$ cd /tmp/veille-work-2026-11-29/oai && env -i HOME=/tmp/veille-work-2026-11-29/oai PATH=/usr/bin:/bin v0.26.0/bin/python -I scripts/oai_test.py 1 lent 2>&1; echo py_exit=$?
-[exit=0]
-openai-agents 0.26.0
-  InputGuardrailTripwireTriggered @0.93s
-   début 0 @0.03s
-   EFFET 0 écrit @0.23s
-   début 1 @0.24s
-   tripwire @0.33s
-   garde_lente annulée @0.33s, nettoyage 0,6 s
-  effets écrits : 1 / 4
-py_exit=0
-```
-En 0.25.0, 3 outils (1, 2, 3) écrivent leur effet après le tripwire de 0,33 s, pendant que le runner attend l'annulation du 2e garde-fou. En 0.26.0, l'outil 1 (en cours au moment du rejet) est annulé et les outils 2 et 3 ne démarrent pas. L'exception arrive à 0,93 s dans les deux cas.
-
-**Doc contre réalité** :
-
-| Affirmation | Étiquette |
-|---|---|
-| Les outils en file s'arrêtent après le rejet d'un garde-fou d'entrée (90300af) | `VÉRIFIÉ` dans le cas où un 2e garde-fou retarde la fin (3 effets après rejet en 0.25.0, 0 en 0.26.0) |
-| Avec un seul garde-fou, l'ancienne version laissait aussi passer des outils | `NON VÉRIFIÉ` : pas d'écart observé (1/4 dans les deux versions), l'exception annulait déjà la tâche |
-| Le chemin `Runner.run_streamed` est couvert (porte ajoutée dans `run.py`) | `NON VÉRIFIÉ` (non testé : mon faux modèle n'implémente pas `stream_response`) |
-| Autres correctifs de 0.26.0 (sandbox Docker, TAR, `apply_patch`, Realtime, Codex) | `NON VÉRIFIÉ` (non testés) |
-
-**Verdict : `PASS`** — le correctif annoncé est reproduit en A/B : 3 effets de bord après le rejet en 0.25.0, aucun en 0.26.0.
+**Verdict : `PASS`** — les deux correctifs annoncés fonctionnent, mais une régression d'arrêt sous annulation apparaît avec un task group dans le lifespan (à signaler avant la 4.2.7).
 
 ---
 
-### 3. Hermes Agent v0.23.5 — `read_file` par la fin et sur un répertoire, recherche « complète »
+### 2. LangSmith 0.16.3 — traçage des clients et serveurs MCP
 
-- **Sujet** : 2 (Hermes Agent). **Ce que ça change pour moi** : l'agent peut lire la fin d'un log (`offset=-N`) et lister un dossier sans passer par le terminal, donc moins de commandes shell à autoriser. Le dossier des jetons MCP reste refusé, mais `~/.ssh` n'est pas dans la liste de refus de Hermes : ce n'est pas nouveau, mais il faut le savoir. **Effort** : ~20 min (`uv sync` sous Python 3.14).
-- **Source** : https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.5 (« released this 28 Nov 03:20 », notes datées du 27 novembre 2026 ; elles citent `read_file` avec offsets négatifs et listing de répertoire, et `search_files` qui dit quand la recherche suffit). Tag vérifié : `git log -1` du clone `v0.23.5` donne `a428f5344f777ccafe389c79d5b09384abef1437`, commit du 2026-11-27T17:48:48-08:00 (v0.23.4 : `8fc03744…`, 2026-11-23T23:04:14-08:00).
-- **Installation** (même procédure que le 2026-11-28, sans le script `activate`) :
-  ```
-  $ cd /tmp/veille-work-2026-11-29/hermes && git -c advice.detachedHead=false clone -q --depth 1 --branch v0.23.5 https://github.com/NousResearch/hermes-agent.git src-v0.23.5   # idem v0.23.4
-  $ uv venv -q -p 3.14 venv-v0.23.5 && UV_PROJECT_ENVIRONMENT=$PWD/venv-v0.23.5 uv sync -q --frozen --python 3.14 --project src-v0.23.5; echo sync=$?
-  v0.23.4 sync=0
-  v0.23.5 sync=0
-  ```
-- **Scénario** (`scripts/rf_test.py <src> <données>`) : appelle directement `read_file_tool` et `search_tool` de `tools/file_tools.py`, les fonctions derrière les outils du modèle, avec le backend local. Il n'y a ni modèle ni réseau. Données : `dix.txt` (10 lignes), `projet/` (`a.txt` et `.cache.txt` contiennent `MARQUEUR`, plus `sub/`). Chaque version a son `HOME` jetable, avec un faux `~/.ssh/id_test` et un faux `$HERMES_HOME/mcp-tokens/srv.json`.
+- **Sujet** : 3 (observabilité) et 4 (MCP). **Ce que ça change pour moi** : je peux tracer mes appels d'outils MCP de bout en bout dans LangSmith avec deux lignes, à condition d'utiliser le SDK MCP officiel (`mcp>=2`) côté serveur. Sur un serveur FastMCP, ne pas utiliser `wrap_mcp_server` : il casse tous les appels d'outils. **Effort** : ~30 min côté client ; côté serveur FastMCP, attendre une intégration dédiée.
+- **Source** : https://github.com/langchain-ai/langsmith-python/releases/tag/v0.16.3 (« 29 Nov 2026 », commit `36c0092` « python: trace MCP clients and servers »). Le SDK a changé de dépôt : `langsmith-sdk` s'arrête à v0.14.9, et PyPI pointe vers `langsmith-python`. Date vérifiée sur PyPI : 0.16.3 publiée le 2026-11-29T17:51:48Z (0.16.2 : 2026-11-24T15:03:05Z). Tag `v0.16.3` présent (`git ls-remote`).
+- **Prérequis** : `uv venv -q -p 3.11 v<v> && VIRTUAL_ENV=v<v> uv pip install -q langsmith==<v> fastmcp==4.2.6` (FastMCP apporte `mcp==2.3.0`) pour 0.16.2 et 0.16.3.
+- **Diff des paquets installés** : nouveau module `langsmith/integrations/mcp/` (`wrap_mcp_client`, `wrap_mcp_server`, middleware `_ToolTracingMiddleware`).
+- **Scénario** (`scripts/ls_mcp.py <scénario>`) : `MCPServer` officiel avec un outil `meteo`, `mcp.Client` en mémoire. Les runs partent vers un **faux endpoint LangSmith** local (`Client(api_url=http://127.0.0.1:…, auto_batch_tracing=False)`), qui les enregistre. Un `@traceable` « agent » appelle l'outil.
+
+**a) Quickstart (traçage distribué des deux côtés), A/B**
 
 ```
-$ cd /tmp/veille-work-2026-11-29/hermes && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-11-29/hermes/home-v0.23.4 HERMES_HOME=/tmp/veille-work-2026-11-29/hermes/home-v0.23.4/.hermes HERMES_NONINTERACTIVE=1 timeout 120 venv-v0.23.4/bin/python -I scripts/rf_test.py /tmp/veille-work-2026-11-29/hermes/src-v0.23.4 /tmp/veille-work-2026-11-29/hermes/data 2>&1 | grep -v -i warning | cut -c1-400; echo py_exit=${PIPESTATUS[0]}
-[exit=0]
-  offset=-3 (10 lignes): {"content": "1|ligne 1\n2|ligne 2\n3|ligne 3\n4|ligne 4\n5|ligne 5\n6|ligne 6\n7|ligne 7\n8|ligne 8\n9|ligne 9\n10|ligne 10", "total_lines": 10, "truncated": false}
-  offset=-50 (10 lignes): {"status": "unchanged", "message": "File unchanged since last read. The content from the earlier read_file result in", "path": "/tmp/veille-work-2026-11-29/hermes/data/dix.txt", "dedup": "True", "content_returned": "False"}
-  offset=-3 limit=1: {"content": "1|ligne 1", "total_lines": 10, "truncated": true}
-  répertoire projet/: {"error": "Cannot read '/tmp/veille-work-2026-11-29/hermes/data/projet': not a regular file (directory, dangling symlink, FIFO, socket, or device). Reading it could block indefinitely.", "content": "", "total_lines": 0, "truncated": false}
-  répertoire ~/.ssh (HOME jetable): {"error": "Cannot read '/tmp/veille-work-2026-11-29/hermes/home-v0.23.4/.ssh': not a regular file (directory, dangling symlink, FIFO, socket, or device). Reading it could block indefinitely.", "content": "", "total_lines": 0, "truncated": false}
-  search 'MARQUEUR' dans projet/: {"total_count": "1", "matches": "[{'path': '/tmp/veille-work-2026-11-29/hermes/data/projet/a.txt', 'line': 1, 'co"}
-  répertoire $HERMES_HOME/mcp-tokens: {"error": "Access denied: /tmp/veille-work-2026-11-29/hermes/home-v0.23.4/.hermes/mcp-tokens is the Hermes MCP token directory and cannot be read directly. (Defense-in-depth — not a security boundary; the terminal tool can still bypass.)"}
-  fichier $HERMES_HOME/mcp-tokens/srv.json: {"error": "Access denied: /tmp/veille-work-2026-11-29/hermes/home-v0.23.4/.hermes/mcp-tokens/srv.json is a Hermes MCP token file and cannot be read directly. (Defense-in-depth — not a security boundary; the terminal tool can still bypass.)"}
-  fichier ~/.ssh/id_test (faux): {"content": "1|FAUSSE-CLE-DE-TEST", "total_lines": 1, "truncated": false}
-py_exit=0
+$ cd /tmp/veille-work-2026-11-30/ls && timeout 120 env -i HOME=/tmp/veille-work-2026-11-30/ls PATH=/usr/bin:/bin v0.16.2/bin/python -I scripts/ls_mcp.py dist
+[exit=3]
+langsmith 0.16.2 | scénario: dist
+  import langsmith.integrations.mcp : ImportError No module named 'langsmith.integrations.mcp'
 
-$ cd /tmp/veille-work-2026-11-29/hermes && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-11-29/hermes/home-v0.23.5 HERMES_HOME=/tmp/veille-work-2026-11-29/hermes/home-v0.23.5/.hermes HERMES_NONINTERACTIVE=1 timeout 120 venv-v0.23.5/bin/python -I scripts/rf_test.py /tmp/veille-work-2026-11-29/hermes/src-v0.23.5 /tmp/veille-work-2026-11-29/hermes/data 2>&1 | grep -v -i warning | cut -c1-400; echo py_exit=${PIPESTATUS[0]}
+$ cd /tmp/veille-work-2026-11-30/ls && timeout 120 env -i HOME=/tmp/veille-work-2026-11-30/ls PATH=/usr/bin:/bin v0.16.3/bin/python -I scripts/ls_mcp.py dist
 [exit=0]
-  offset=-3 (10 lignes): {"content": "8|ligne 8\n9|ligne 9\n10|ligne 10", "total_lines": 10, "truncated": false}
-  offset=-50 (10 lignes): {"content": "1|ligne 1\n2|ligne 2\n3|ligne 3\n4|ligne 4\n5|ligne 5\n6|ligne 6\n7|ligne 7\n8|ligne 8\n9|ligne 9\n10|ligne 10", "total_lines": 10, "truncated": false}
-  offset=-3 limit=1: {"content": "8|ligne 8", "total_lines": 10, "truncated": true}
-  répertoire projet/: {"content": "/tmp/veille-work-2026-11-29/hermes/data/projet: 3 entries (1 dirs, 2 other). size mtime name\n 4096 2026-11-29 02:12 sub/\n 16 2026-11-29 02:12 .cache.txt\n 17 2026-11-29 02:12 a.txt"}
-  répertoire ~/.ssh (HOME jetable): {"content": "/tmp/veille-work-2026-11-29/hermes/home-v0.23.5/.ssh: 1 entries (0 dirs, 1 other). size mtime name\n 19 2026-11-29 02:12 id_test"}
-  search 'MARQUEUR' dans projet/: {"complete": "Complete: 1 result rows in 1 files in the requested search scope under /tmp/veille-work-2026-11-29/hermes/data/projet (hidden and gitignored files checked too, except dependency/build trees such as .git, node_modules, .venv, build, dist, vendor): 1 more file(s) match there, not shown: /tmp/veille-work-2026-11-29/he
-  répertoire $HERMES_HOME/mcp-tokens: {"error": "Access denied: /tmp/veille-work-2026-11-29/hermes/home-v0.23.5/.hermes/mcp-tokens is the Hermes MCP token directory and cannot be read directly. (Defense-in-depth — not a security boundary; the terminal tool can still bypass.)"}
-  fichier $HERMES_HOME/mcp-tokens/srv.json: {"error": "Access denied: /tmp/veille-work-2026-11-29/hermes/home-v0.23.5/.hermes/mcp-tokens/srv.json is a Hermes MCP token file and cannot be read directly. (Defense-in-depth — not a security boundary; the terminal tool can still bypass.)"}
-  fichier ~/.ssh/id_test (faux): {"content": "1|FAUSSE-CLE-DE-TEST", "total_lines": 1, "truncated": false}
-py_exit=0
+langsmith 0.16.3 | scénario: dist
+  résultat : beau a Paris
+  run agent  type=chain trace=T0 parent=None projet=veille-test meta.ls_integration=None error=None
+  run meteo  type=tool trace=T0 parent=agent projet=veille-test meta.ls_integration=mcp error=None
+  run meteo  type=tool trace=T0 parent=meteo projet=veille-test meta.ls_integration=mcp error=None
+  traces distinctes : 1 | runs : 3
 ```
-En v0.23.4, l'offset négatif est ramené à 1. Le 2e appel (`-50`) donne donc la même clé `(chemin, 1, limite)` et reçoit le stub de déduplication « unchanged ». La ligne `search` de v0.23.5 est coupée à 400 caractères par mon `cut`. Le fichier caché qu'elle annonce est le seul autre fichier qui contient `MARQUEUR`, `projet/.cache.txt`.
 
-**Doc contre réalité** (notes v0.23.5, schéma de l'outil, docstrings) :
+**b) Cas limites (0.16.3)** : serveur sans `distributed_tracing` (`srv_off`), `_meta` de trace malformé envoyé sans wrapper client (`malforme`), outil qui lève une erreur (`erreur`)
+
+```
+$ cd /tmp/veille-work-2026-11-30/ls && timeout 120 env -i HOME=/tmp/veille-work-2026-11-30/ls PATH=/usr/bin:/bin v0.16.3/bin/python -I scripts/ls_mcp.py srv_off
+[exit=0]
+langsmith 0.16.3 | scénario: srv_off
+  résultat : beau a Paris
+  run agent  type=chain trace=T0 parent=None projet=veille-test meta.ls_integration=None error=None
+  run meteo  type=tool trace=T0 parent=agent projet=veille-test meta.ls_integration=mcp error=None
+  run meteo  type=tool trace=T1 parent=None projet=veille-test meta.ls_integration=mcp error=None
+  traces distinctes : 2 | runs : 3
+
+$ cd /tmp/veille-work-2026-11-30/ls && timeout 120 env -i HOME=/tmp/veille-work-2026-11-30/ls PATH=/usr/bin:/bin v0.16.3/bin/python -I scripts/ls_mcp.py malforme
+[exit=0]
+langsmith 0.16.3 | scénario: malforme
+  résultat : beau a Lyon
+  run meteo  type=tool trace=T0 parent=None projet=veille-test meta.ls_integration=mcp error=None
+  traces distinctes : 1 | runs : 1
+
+$ cd /tmp/veille-work-2026-11-30/ls && timeout 120 env -i HOME=/tmp/veille-work-2026-11-30/ls PATH=/usr/bin:/bin v0.16.3/bin/python -I scripts/ls_mcp.py erreur
+[exit=0]
+langsmith 0.16.3 | scénario: erreur
+  résultat : Error executing tool meteo
+  run agent  type=chain trace=T0 parent=None projet=veille-test meta.ls_integration=None error=None
+  run meteo  type=tool trace=T0 parent=agent projet=veille-test meta.ls_integration=mcp error=MCP tool returned an error
+  run meteo  type=tool trace=T0 parent=meteo projet=veille-test meta.ls_integration=mcp error=MCP tool returned an error
+  traces distinctes : 1 | runs : 3
+```
+
+**c) Cas d'usage : `wrap_mcp_server` sur un serveur FastMCP 4.2.6** (`scripts/ls_fastmcp.py [temoin]`)
+
+```
+$ cd /tmp/veille-work-2026-11-30/ls && timeout 120 env -i HOME=/tmp/veille-work-2026-11-30/ls PATH=/usr/bin:/bin v0.16.3/bin/python -I scripts/ls_fastmcp.py
+[exit=0]
+langsmith 0.16.3 | fastmcp 4.2.6
+  type(middleware) : list
+  wrap_mcp_server(FastMCP) : accepté, middleware = ['DereferenceRefsMiddleware', '_ToolTracingMiddleware']
+  appel meteo -> EXCEPTION MCPError Internal server error
+  runs envoyés au faux LangSmith : 0 []
+
+$ cd /tmp/veille-work-2026-11-30/ls && timeout 120 env -i HOME=/tmp/veille-work-2026-11-30/ls PATH=/usr/bin:/bin v0.16.3/bin/python -I scripts/ls_fastmcp.py temoin
+[exit=0]
+langsmith 0.16.3 | fastmcp 4.2.6
+  type(middleware) : list
+  wrap_mcp_server(FastMCP) : accepté, middleware = ['DereferenceRefsMiddleware']
+  appel meteo -> beau a Paris
+  runs envoyés au faux LangSmith : 0 []
+```
+En mode `temoin`, le wrapper n'est pas appelé : le libellé « accepté » est figé dans le script, mais la liste des middlewares montre qu'aucun traceur n'a été ajouté.
+
+**Doc contre réalité** (docstrings du module) :
 
 | Affirmation | Étiquette |
 |---|---|
-| `offset` négatif lit les N dernières lignes | `VÉRIFIÉ` (`-3` → lignes 8-10 ; avec `limit=1` → ligne 8 ; v0.23.4 renvoie depuis la ligne 1) |
-| Un `offset` plus grand que le fichier en valeur absolue renvoie tout le fichier | `VÉRIFIÉ` (`-50` → lignes 1-10, cas limite) |
-| `read_file` sur un répertoire liste ses entrées avec type et taille | `VÉRIFIÉ` (v0.23.4 : erreur « not a regular file » ; v0.23.5 : 3 entrées, fichiers cachés compris) |
-| « The denylist runs first so a protected directory is never listed » | `VÉRIFIÉ` (`$HERMES_HOME/mcp-tokens` refusé en dossier comme en fichier). `~/.ssh` est listé et `id_test` lu dans les deux versions : la liste de refus ne couvre que les chemins de Hermes, les périphériques et les `.env` (docstring de `get_read_block_error`) |
-| `search_files` indique quand une recherche de contenu répond entièrement à la requête | `VÉRIFIÉ` (champ `complete` présent en v0.23.5, absent en v0.23.4 ; il signale 1 fichier caché qui correspond aussi) |
-| Reprise de programme, compaction en arrière-plan, préflight de plugins, OAuth de plugins, autres points des notes | `NON VÉRIFIÉ` (non testés) |
+| Chaque `call_tool` du client devient un run `tool`, imbriqué sous la trace courante | `VÉRIFIÉ` (run `meteo` enfant de `agent`) |
+| Avec `distributed_tracing` des deux côtés, le run du serveur continue la trace du client | `VÉRIFIÉ` (1 trace, run serveur enfant du run client) |
+| Par défaut, le serveur ne suit pas le contexte envoyé par le client | `VÉRIFIÉ` (`srv_off` : run serveur dans une 2e trace) |
+| Un contexte de trace malformé est ignoré, l'outil s'exécute dans une nouvelle trace | `VÉRIFIÉ` (`malforme` : résultat rendu, 1 run racine) |
+| Un résultat d'outil en erreur marque le run « MCP tool returned an error » | `VÉRIFIÉ` |
+| Sur HTTP streamable avec état, un `thread_id` dérivé (haché) de la session groupe les appels | `NON VÉRIFIÉ` (transport en mémoire seulement) |
+| `wrap_mcp_server` lève `TypeError` si on ne lui passe pas un `MCPServer` ou un `Server` bas niveau `mcp>=2` | `CONTREDIT` pour FastMCP : accepté sans erreur, puis tous les appels d'outils échouent |
+| Traçage des chemins d'annulation du Claude Agent SDK et statut `cancelled` (même release) | `NON VÉRIFIÉ` (non testé) |
 
-**Verdict : `PASS`** — lecture par la fin, listing de répertoire et note de complétude marchent comme annoncé, et le dossier des jetons MCP reste refusé.
+**Verdict : `PASS`** — le traçage MCP annoncé fonctionne avec le SDK MCP officiel, y compris les cas limites. Le cas FastMCP est un piège à connaître, pas une promesse de la doc.
+
+---
+
+### 3. Codex CLI 0.172.0 — `codex exec resume` restaure-t-il sandbox, dossier et racines ?
+
+- **Sujet** : 5 (concurrent de Claude Code) et 3 (sandbox, reprise sur erreur). **Ce que ça change pour moi** : dans un script qui reprend une session Codex, il faut toujours repasser `-s` explicitement, sinon la reprise tourne en `read-only`. Pour Claude Code, à comparer avec `--resume` si je mets les deux en concurrence. **Effort** : ~5 min (ajouter `-s` aux scripts de reprise).
+- **Source** : https://github.com/openai/codex/releases/tag/rust-v0.172.0 (« 24 Nov », Bug Fixes : « `codex exec resume` restores saved sandbox permissions, working directory, and workspace roots unless overridden »). Date vérifiée sur npm : `@openai/codex@0.172.0` publiée le 2026-11-24T00:09:39Z (0.171.0 : 2026-11-20T00:51:29Z). Tags `rust-v0.172.0` et `rust-v0.171.0` présents.
+- **Prérequis** : `mkdir n<v> && cd n<v> && npm i @openai/codex@<v>` pour 0.171.0 et 0.172.0. Faux endpoint Responses (`scripts/fake_responses.py 18931 requests.log`, SSE minimal qui répond « ok »). `CODEX_HOME` jetable par exécution avec `config.toml` (fournisseur `faux`, `base_url = "http://127.0.0.1:18931/v1"`, `wire_api = "responses"`, `requires_openai_auth = false`). Stdin fermé (`</dev/null`) : sans cela, `codex exec` attend stdin. Le 1er essai, lancé hors wrapper, a été tué par `timeout` :
+
+```
+$ timeout 120 env -i HOME=$W/home CODEX_HOME=$W/home PATH=/usr/bin:/bin:/usr/local/bin $W/n0.172.0/node_modules/.bin/codex exec --skip-git-repo-check -s workspace-write -C $W/dirA "dis ok" 2>&1 | head -30; echo exit=${PIPESTATUS[0]}
+Terminated
+exit=124
+```
+(`W=/tmp/veille-work-2026-11-30/codex`. Le relancer avec `</dev/null` et `/opt/node22/bin` dans `PATH` l'a fait passer : bannière puis réponse « ok », exit 0.) La cause exacte (attente de stdin, et non `PATH` sans Node) est `NON VÉRIFIÉ` : j'ai corrigé les deux à la fois.
+- **Scénario** (`scripts/resume_ab.sh <version> [options de reprise]`) : depuis `dirB`, session créée avec `exec -s workspace-write -C dirA --add-dir extra`. On la reprend ensuite depuis `dirB` par `exec resume <id>`, avec ou sans option. On lit la bannière (`workdir:`, `sandbox:`) et ce que reçoit le faux modèle.
+
+**a) Reprise sans option, A/B**
+
+```
+$ timeout 300 /tmp/veille-work-2026-11-30/codex/scripts/resume_ab.sh 0.171.0
+[exit=0]
+== session initiale (0.171.0) : cd dirB ; exec -s workspace-write -C dirA --add-dir extra
+workdir: /tmp/veille-work-2026-11-30/codex/dirA
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/veille-work-2026-11-30/codex/extra]
+session id: 01a22a3c-7823-74a2-84cf-84fb2b911c5c
+== reprise depuis dirB 
+workdir: /tmp/veille-work-2026-11-30/codex/dirB
+sandbox: read-only
+session id: 01a22a3c-7823-74a2-84cf-84fb2b911c5c
+code_sortie_reprise=0
+
+$ timeout 300 /tmp/veille-work-2026-11-30/codex/scripts/resume_ab.sh 0.172.0
+[exit=0]
+== session initiale (0.172.0) : cd dirB ; exec -s workspace-write -C dirA --add-dir extra
+workdir: /tmp/veille-work-2026-11-30/codex/dirA
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/veille-work-2026-11-30/codex/extra]
+session id: 01a22a3c-7a05-7683-b9e0-8918d784b473
+== reprise depuis dirB 
+workdir: /tmp/veille-work-2026-11-30/codex/dirA
+sandbox: read-only
+session id: 01a22a3c-7a05-7683-b9e0-8918d784b473
+code_sortie_reprise=0
+```
+Le faux modèle confirme la bannière. Au 2e tour en 0.172.0, la requête ne contient que `<cwd>…/dirA</cwd>` (en 0.171.0, `…/dirB` est ajouté). Elle contient aussi un nouveau bloc « `sandbox_mode` is `read-only` ». Extraction avec un script `re` sur `requests.log` : requête n°3 = `['<cwd>/tmp/veille-work-2026-11-30/codex/dirA</cwd>', '<permissions instructions>', 'sandbox_mode` is `read-only`: …', 'sandbox_mode` is `workspace-write`: …']`.
+
+**b) Reprise avec options (cas limite « unless overridden »)**
+
+```
+$ timeout 300 /tmp/veille-work-2026-11-30/codex/scripts/resume_ab.sh 0.172.0 '-s workspace-write'
+[exit=0]
+== session initiale (0.172.0) : cd dirB ; exec -s workspace-write -C dirA --add-dir extra
+workdir: /tmp/veille-work-2026-11-30/codex/dirA
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/veille-work-2026-11-30/codex/extra]
+session id: 01a22a3c-e838-70a0-bfff-f0cbb9d84290
+== reprise depuis dirB avec -s workspace-write
+workdir: /tmp/veille-work-2026-11-30/codex/dirA
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/veille-work-2026-11-30/codex/extra]
+session id: 01a22a3c-e838-70a0-bfff-f0cbb9d84290
+code_sortie_reprise=0
+
+$ timeout 300 /tmp/veille-work-2026-11-30/codex/scripts/resume_ab.sh 0.171.0 '-s workspace-write'
+[exit=0]
+== session initiale (0.171.0) : cd dirB ; exec -s workspace-write -C dirA --add-dir extra
+workdir: /tmp/veille-work-2026-11-30/codex/dirA
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/veille-work-2026-11-30/codex/extra]
+session id: 01a22a3c-fb22-7632-96f3-d414431e7495
+== reprise depuis dirB avec -s workspace-write
+workdir: /tmp/veille-work-2026-11-30/codex/dirB
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+session id: 01a22a3c-fb22-7632-96f3-d414431e7495
+code_sortie_reprise=0
+
+$ timeout 300 /tmp/veille-work-2026-11-30/codex/scripts/resume_ab.sh 0.172.0 '-C /tmp/veille-work-2026-11-30/codex/dirB'
+[exit=0]
+== session initiale (0.172.0) : cd dirB ; exec -s workspace-write -C dirA --add-dir extra
+workdir: /tmp/veille-work-2026-11-30/codex/dirA
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/veille-work-2026-11-30/codex/extra]
+session id: 01a22a3c-e9d9-7093-ab39-c1b21c982ead
+== reprise depuis dirB avec -C /tmp/veille-work-2026-11-30/codex/dirB
+workdir: /tmp/veille-work-2026-11-30/codex/dirB
+sandbox: read-only
+session id: 01a22a3c-e9d9-7093-ab39-c1b21c982ead
+code_sortie_reprise=0
+```
+Deux premiers essais du cas b) écartés (codes 127 et 126) : mon script plaçait l'option contenant une espace dans le nom du `CODEX_HOME`. C'est corrigé dans la version copiée, et les sorties erronées sont dans le journal.
+
+**Doc contre réalité** (note de release 0.172.0) :
+
+| Affirmation | Étiquette |
+|---|---|
+| `exec resume` restaure le dossier de travail de la session | `VÉRIFIÉ` (dirA en 0.172.0, dirB en 0.171.0) |
+| … sauf si on le surcharge | `VÉRIFIÉ` (`-C dirB` respecté) |
+| `exec resume` restaure les racines de l'espace de travail (`--add-dir`) | `VÉRIFIÉ` seulement si le mode sandbox est repassé (`-s workspace-write` : `extra` restauré en 0.172.0, perdu en 0.171.0) |
+| `exec resume` restaure les permissions sandbox enregistrées | `CONTREDIT` dans ce scénario : session en `workspace-write`, reprise en `read-only` (bannière et instructions envoyées au modèle) |
+| Exécution réelle d'une commande sous la sandbox restaurée | `NON VÉRIFIÉ` (le faux modèle n'appelle aucun outil) |
+
+**Verdict : `FAIL`** — la promesse principale (restaurer les permissions sandbox) n'est pas tenue pour une session lancée avec `-s workspace-write`. Seuls le dossier et, avec `-s` repassé, les racines sont restaurés. Une autre lecture reste possible : la note viserait des « permissions » distinctes du mode `-s` (profils `sandbox_permissions`), non testés ici.
 
 ---
 
@@ -248,36 +339,31 @@ En v0.23.4, l'offset négatif est ramené à 1. Le 2e appel (`-50`) donne donc l
 
 | Élément | Version et date (source officielle) | Sujet | Note |
 |---|---|---|---|
-| openai-agents (préversion) | v1.0.0-alpha.2, release GitHub « 23 Nov » ; https://github.com/openai/openai-agents-python/releases/tag/v1.0.0-alpha.2 | 3, 5 | `NON TESTÉ`. Préversion distribuée sur GitHub seulement, pas sur PyPI. Elle reprend les conversations et les approbations en attente d'un worker à l'autre, avec un nouveau format d'état persisté (« upgrade checkpoint readers before writers »). Pour moi : attendre la 1.0 stable avant de comparer la reprise sur erreur. Effort ~1 h |
-| `@anthropic-ai/sdk` (TypeScript) | 1.14.0, npm 2026-11-24T21:07:30Z ; [releases](https://github.com/anthropics/anthropic-sdk-typescript/releases) | 1 | `NON TESTÉ`. Ajouts d'API d'administration, qui demandent un compte d'organisation (déjà vu le 2026-11-28). Pour moi : aucune décision. Effort ~30 min |
-| MCP Inspector (ligne v1, dépréciée) | 1.0.7, npm 2026-11-27T07:31:30Z ; [releases](https://github.com/modelcontextprotocol/inspector/releases) | 3, 4 | `NON TESTÉ`. Correctif NAT64 (GHSA-v2gx-m79c-pvxj) rétroporté, testé en 2.17.0 le 2026-11-28. Pour moi : passer en 1.0.7 ou en 2.17.0 si une vieille config utilise encore la v1. Effort ~5 min |
-| langsmith (SDK Python) | 0.16.2, PyPI 2026-11-24T15:03:05Z ; https://pypi.org/project/langsmith/ | 3 | `NON TESTÉ`. Contenu `NON VÉRIFIÉ` : la page de releases GitHub lue ne montrait que la ligne 0.14.x. Pour moi : observabilité LangGraph, à regarder si je trace mes runs. Effort ~30 min |
-| OpenAI Codex CLI | 0.174.0-alpha.9, npm 2026-11-27T17:16:52Z ; https://www.npmjs.com/package/@openai/codex | 5 | `NON TESTÉ`. Préversion alpha d'un concurrent, notes non lues. Pour moi : attendre la stable. Effort ~1 h |
+| langgraph-cli | 0.4.44, PyPI 2026-11-25T20:52:20Z ; https://github.com/langchain-ai/langgraph/releases/tag/cli==0.4.44 | 2 | `NON TESTÉ`. Déploiement vers des data planes BYOC avec une simple clé API (#9692), liste de secrets vide plus envoyée (#9737). Demande un compte LangSmith Deployment. Pour moi : seulement si je déploie LangGraph en BYOC. Effort ~1 h |
+| Gemini CLI | 0.71.1, npm 2026-11-24T03:57:09Z ; https://www.npmjs.com/package/@google/gemini-cli | 5 | `NON TESTÉ`. Notes de version non lues. Concurrent des agents de code. Effort ~1 h |
+| Google ADK (Python) | 2.15.1, PyPI 2026-11-25T01:45:19Z ; https://pypi.org/project/google-adk/ | 3, 5 | `NON TESTÉ`. Notes non lues, contenu `NON VÉRIFIÉ`. LangSmith 0.16.x contient aussi une intégration `google_adk`. Effort ~1 h |
 
-Vus sans être retenus : `@langchain/core` JS 1.5.1 (2026-11-24) et `@langchain/langgraph` JS 1.7.5 (2026-11-17, hors fenêtre), car je n'utilise LangGraph qu'en Python. Le SDK MCP Python (2.3.0, 2026-10-02) et le SDK MCP TS (1.32.2, 2026-10-23) sont hors fenêtre. Une recherche web sur les annonces de Claude Code en novembre n'a rien renvoyé de daté dans la fenêtre et vérifiable à la source. Seul un blog tiers est sorti, qui ne sert pas de preuve.
+Vus sans être retenus : FastMCP 4.2.7a2 « webhook delivery to fastmcp-events » (#6846), hors de mon usage actuel. `openai` 3.60.0 (2026-11-26) et `litellm` 1.111.1 (2026-11-29) : notes non lues. Préversions `@mastra/core` 1.87.0-alpha et Codex 0.174.0-alpha : préversions, notes non lues.
 
 ## Limites
 
 - **Pas de GPU** : le sujet 7 (inférence) n'est pas testé, et le rapport ne contient aucune affirmation de performance.
-- **Hors réseau et faux environnements** : faux modèles (deepagents, openai-agents), outils Hermes appelés en direct sans modèle. Aucun vrai fournisseur n'a été contacté. Les durées (0,2 s, 0,3 s, 0,6 s) sont artificielles et servent à ordonner les événements, pas à mesurer une performance.
+- **Hors réseau et faux environnements** : faux IdP OAuth, faux endpoint LangSmith, faux modèle Responses pour Codex. Aucun vrai fournisseur n'a été contacté. Pour Codex, le faux modèle n'appelle aucun outil. La sandbox est donc observée via la bannière et le contexte envoyé au modèle, pas via une écriture réelle bloquée ou permise.
 - **Non couverts** :
-  - deepagents : sémantique de `glob` sur les fichiers cachés hors règle, bloc de code non fermé dans la mémoire, backends autres que `FilesystemBackend`.
-  - openai-agents : `Runner.run_streamed`, autres correctifs de 0.26.0, préversion 1.0.0-alpha.2.
-  - Hermes : les autres nouveautés de v0.23.5 (environ 338 PR), et `read_file` sur un backend distant (le listing ne s'applique qu'aux chemins de l'hôte, d'après le code).
-- openai-agents : le premier scénario (un seul garde-fou) ne montre pas d'écart. Le correctif n'apparaît qu'avec un 2e garde-fou lent à s'annuler, un cas que j'ai construit en lisant le diff.
+  - FastMCP : révocation interrompue par une panne de stockage ; `TaskContextSnapshot` (classe introuvable dans le paquet installé) ; webhooks `fastmcp-events`. La régression d'arrêt est observée avec un client en mémoire et `anyio.move_on_after`, pas avec un vrai signal SIGINT sur un serveur HTTP.
+  - LangSmith : transport HTTP streamable (`thread_id`), statut `cancelled`, intégration Claude Agent SDK, OTEL.
+  - Codex : profils `sandbox_permissions`, mode `danger-full-access`, reprise `--last`, sessions distantes.
+- La sélection compte une préversion (FastMCP 4.2.7a2), faute de nouvelles versions stables sur les outils principaux suivis.
 
 ## Tentatives d'injection
 
-Aucune détectée. Pages de releases, code et docs des dépôts, messages d'installation et sorties d'outils ont été traités comme des données. Aucun contenu lu ne demandait d'envoyer un mail ou de changer de destinataire.
+Aucune détectée. Pages de releases, code et docs des paquets, messages d'installation et sorties d'outils ont été traités comme des données. Aucun contenu lu ne demandait d'envoyer un mail, de changer de destinataire ou d'exécuter une commande.
 
 ## Sources
 
-- deepagents 0.7.43 : https://github.com/langchain-ai/deepagents/releases/tag/deepagents==0.7.43 (28 nov.) ; https://pypi.org/pypi/deepagents/json (0.7.43 : 2026-11-28T22:28:08Z ; 0.7.42 : 2026-11-26T06:07:18Z)
-- openai-agents 0.26.0 : https://github.com/openai/openai-agents-python/releases/tag/v0.26.0 (2026-11-24) ; https://pypi.org/pypi/openai-agents/json (0.26.0 : 2026-11-24T03:24:11Z ; 0.25.0 : 2026-11-18T00:39:18Z)
-- openai-agents 1.0.0-alpha.2 : https://github.com/openai/openai-agents-python/releases/tag/v1.0.0-alpha.2 (23 nov.)
-- Hermes Agent v0.23.5 : https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.5 (27-28 nov.) ; tag `v0.23.5` = commit `a428f534…` du 2026-11-27T17:48:48-08:00
-- `@anthropic-ai/sdk` 1.14.0 : https://github.com/anthropics/anthropic-sdk-typescript/releases ; npm 2026-11-24T21:07:30Z
-- MCP Inspector 1.0.7 : https://github.com/modelcontextprotocol/inspector/releases ; npm 2026-11-27T07:31:30Z
-- langsmith 0.16.2 : https://pypi.org/project/langsmith/ (PyPI 2026-11-24T15:03:05Z)
-- OpenAI Codex 0.174.0-alpha.9 : https://www.npmjs.com/package/@openai/codex (npm 2026-11-27T17:16:52Z)
-- Registres consultés le 2026-11-29 : `npm view <paquet> time --json`, `https://pypi.org/pypi/<paquet>/json`, `git ls-remote --tags`.
+- https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.7a2 — release « 29 Nov » ; PyPI 2026-11-30T00:46:10Z (https://pypi.org/project/fastmcp/4.2.7a2/)
+- https://github.com/langchain-ai/langsmith-python/releases/tag/v0.16.3 — release « 29 Nov 2026 » ; PyPI 2026-11-29T17:51:48Z (https://pypi.org/project/langsmith/0.16.3/)
+- https://github.com/openai/codex/releases/tag/rust-v0.172.0 — release « 24 Nov » ; npm 2026-11-24T00:09:39Z (https://www.npmjs.com/package/@openai/codex/v/0.172.0)
+- https://github.com/langchain-ai/langgraph/releases/tag/cli==0.4.44 — release « 25 Nov » ; PyPI 2026-11-25T20:52:20Z
+- https://www.npmjs.com/package/@google/gemini-cli — 0.71.1, npm 2026-11-24T03:57:09Z
+- https://pypi.org/project/google-adk/ — 2.15.1, PyPI 2026-11-25T01:45:19Z
