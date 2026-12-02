@@ -1,268 +1,292 @@
-# Veille IA — 2026-12-01
+# Veille IA — 2026-12-02
 
 ## TL;DR
 
-- **Run du 2026-12-01** (fenêtre du 2026-11-24 au 2026-12-01) : **7 éléments détectés, 3 testés (3 PASS), 4 au Radar.** Tests A/B contre la version précédente, hors réseau (faux endpoint API et faux serveur en local). Aucune vraie API appelée.
-- **Claude Code 2.1.333 : PASS.** Un prompt avalé par `--allowedTools Read Edit "prompt"` arrête maintenant le lancement (exit 1), même avec du texte sur stdin. En 2.1.332, la session tournait sur stdin avec « dis bonjour » accordé comme outil. Edit refuse un fichier UTF-16LE de taille impaire au lieu de supprimer son dernier octet.
-- **anthropic (Python) 2.15.0 : PASS.** Avec `max_retries=0`, un 401 vide le jeton en cache : l'appel suivant obtient un nouveau jeton et réussit. En 2.14.0, le même jeton refusé était renvoyé.
-- **Claude Agent SDK TypeScript 0.3.333 : PASS (changement cassant confirmé).** Les `mcpServers` partent sur stdin (requête `initialize`) et plus en `--mcp-config` sur la ligne de commande. Un Claude Code 2.1.325 lancé via `pathToClaudeCodeExecutable` est refusé au démarrage, sauf avec `mcpServersDelivery: 'argv'`.
+- **Run du 2026-12-02** (fenêtre du 2026-11-25 au 2026-12-02) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, hors réseau (faux endpoint API, modèle factice). Aucune vraie API appelée.
+- **Claude Code 2.1.334 : PASS.** Un `tool_use` dont l'entrée n'est pas un objet ne casse plus la session : 2.1.333 échoue (exit 1) sur chaque requête suivante, même avec `--continue`. Un 400 réécrit par une passerelle est relancé, puis renvoyé sans les blocs thinking, et la requête réussit. `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` coupe ce comportement.
+- **anthropic (Python) 2.16.0 : PASS.** Un timeout ou une annulation de l'outil `bash` tue maintenant le job lancé en arrière-plan (il survivait en 2.15.0). La sortie est coupée à environ 30 000 caractères, avec le chemin d'un fichier qui contient tout.
+- **deepagents 0.7.44 : PASS.** Une règle `FilesystemPermission` mal écrite (`mode="Deny"`, `operations=["Write"]`, `operations=[]`…) est refusée à la construction. En 0.7.43, 4 de ces 5 règles étaient acceptées et **n'interdisaient rien** : l'écriture passait. `read_file` sans limite renvoie 1000 lignes (contre 100 avant).
 - Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- Répertoire de travail : `/tmp/veille-work-2026-12-01/<élément>/` (`cc`, `anth`, `sdk`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Pour Claude Code, le code de sortie de la CLI elle-même est la ligne `cli_exit=…` écrite par `case.sh`.
-- Machine : Linux x86_64, Node 22 (`/opt/node22/bin`), uv, Python 3.11, sans GPU.
-- **Isolation** : chaque programme tourne sous `env -i HOME=<répertoire de travail> PATH=…` (Python avec `-I`). Aucune variable d'environnement de la machine n'est lue et aucune clé réelle n'est utilisée. Les valeurs visibles dans les scripts (`fausse-cle-test`, `jeton-factice-N`, `valeur-factice-de-test`) sont des chaînes factices écrites pour le test.
-- **Détection** : versions et dates tirées des registres officiels (API JSON de PyPI, `npm view <paquet> time --json`, `git ls-remote --tags`). Notes de version lues dans les `CHANGELOG.md` des dépôts officiels (`raw.githubusercontent.com`), recoupées avec le diff des paquets installés. L'API GitHub des releases n'est pas accessible depuis cette session (HTTP 403 hors dépôt de veille).
-- **Sélection** : Claude Agent SDK Python (0.2.189), langchain-core (1.8.5), langchain-anthropic (1.7.13), LangGraph (1.2.24), deepagents (0.7.43), pydantic-ai (2.77.0), MCP Inspector (2.17.0), LangSmith (0.16.3) et FastMCP (4.2.7a2) n'ont **aucune version plus récente** que celles déjà dans `tested.md`. Hermes Agent n'a pas de nouvelle version stable (dernier tag stable `v0.23.5`, déjà testé ; seulement `rc.2-v0.23.6`). J'ai retenu les trois éléments les plus proches de mon outillage quotidien : Claude Code 2.1.333, anthropic 2.15.0 et Agent SDK TS 0.3.333 (sujets 1 et 3). Aucun ne figure dans `tested.md` à ces versions.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-01/`](scripts-2026-12-01/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-01/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-01/<élément>/scripts/`. Le faux endpoint de `cc/` (port 18941) sert aussi au test du SDK.
-- Durée des tests : environ 30 minutes, sous la limite de 45 minutes. Aucun test n'a dépassé 10 minutes.
+- Répertoire de travail : `/tmp/veille-work-2026-12-02/<élément>/` (`cc`, `anth`, `da`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Pour Claude Code, le code de sortie de la CLI elle-même est la ligne `cli_exit=…` écrite par `case.sh`.
+- Machine : Linux x86_64, Node v22.23.5 (`/opt/node22/bin`), uv, Python 3.11.18, bash 5.2.21, sans GPU.
+- **Isolation** : chaque programme tourne sous `env -i HOME=<répertoire de travail> PATH=…` (Python avec `-I`). Aucune variable d'environnement de la machine n'est lue et aucune clé réelle n'est utilisée. `fausse-cle-test` et `c2lnbmF0dXJlLWZhY3RpY2U=` (« signature-factice » en base64) sont des chaînes factices écrites pour le test.
+- **Détection** : versions et dates tirées des registres officiels (API JSON de PyPI, `npm view <paquet> time --json`, `git ls-remote --tags`). Notes de version lues dans les `CHANGELOG.md` des dépôts officiels (`raw.githubusercontent.com`). Pour deepagents, la source est le journal git entre les tags `deepagents==0.7.43` et `deepagents==0.7.44` du dépôt officiel, recoupé avec le diff du commit. L'API GitHub des releases n'est pas accessible depuis cette session.
+- **Sélection** : Claude Agent SDK Python (0.2.189), langchain-core (1.8.5), langchain-anthropic (1.7.13), pydantic-ai (2.77.0), MCP Inspector (2.17.0) et FastMCP (4.2.7a2) n'ont **aucune version plus récente** que celles déjà dans `tested.md`. Hermes Agent n'a pas de nouveau tag stable (dernier : `v0.23.5`, déjà testé). J'ai retenu trois éléments liés aux permissions et à la reprise sur erreur (sujets 1, 2, 3) : Claude Code 2.1.334, anthropic 2.16.0 et deepagents 0.7.44. Aucun ne figure dans `tested.md` à ces versions.
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-02/`](scripts-2026-12-02/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-02/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-02/<élément>/scripts/`.
+- Durée des tests : quelques minutes de calcul effectif (installations et exécutions, d'après les horodatages du répertoire de travail), sous la limite de 45 minutes. Aucun test n'a dépassé 10 minutes.
 
 ---
 
 ## Tests
 
-### 1. Claude Code 2.1.333 — liste `--allowedTools` qui avale le prompt, Edit sur UTF-16LE de taille impaire
+### 1. Claude Code 2.1.334 — entrée d'outil non-objet, 400 réécrit par une passerelle
 
-- **Sujet** : 1 (Claude Code) et 3 (permissions). **Ce que ça change pour moi** : un script `claude -p --allowedTools Read Edit "prompt"` qui tournait « par chance » sur stdin s'arrête maintenant en exit 1. Il faut écrire `--allowedTools "Read,Edit"` ou mettre `--` avant le prompt. **Effort** : ~15 min pour relire mes appels `claude -p` dans les routines et les scripts.
-- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section 2.1.333 : « Changed `--allowedTools` and `--tools` to stop the launch on some lists given as several values; put the list in one value » et « Fixed Edit silently dropping the last byte of a UTF-16LE file with an odd byte count: Edit and NotebookEdit now refuse such a file (anthropics/claude-code#105747) ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.333 publiée le 2026-11-30T19:04:51Z (2.1.332 : 2026-11-24T22:06:38Z).
-- **Prérequis** : `npm i @anthropic-ai/claude-code@<v>` dans `/tmp/veille-work-2026-12-01/cc/v<v>/` pour 2.1.332 et 2.1.333. Faux `/v1/messages` en SSE (`scripts/mock_api.py`) : mode `ok` (texte `FIN-DU-MOCK`) ou mode `edit` (tool_use `Read`, puis `Edit` de `AB` vers `XY`, puis texte). `scripts/case.sh` lance le faux serveur puis `claude` sous `env -i` avec `ANTHROPIC_BASE_URL=http://127.0.0.1:18941`, et passe `IN` sur stdin.
+- **Sujet** : 1 (Claude Code) et 3 (reprise sur erreur). **Ce que ça change pour moi** : une session ou une routine ne meurt plus sur un `tool_use` malformé, et Claude Code passe derrière une passerelle qui réécrit les erreurs. Il retire alors le thinking des tours précédents sans le dire. **Effort** : ~10 min pour mettre à jour et décider si je pose `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` sur les routines qui passent par une passerelle.
+- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section 2.1.334 : « Fixed a session failing on every request after Claude called a tool with an input that is not an object » et « Fixed sessions stuck behind a gateway that rewrites API errors: an unknown 400 or 422 is silently resent, then without earlier thinking; `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` turns it off ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.334 publiée le 2026-12-01T18:55:49Z (2.1.333 : 2026-11-30T19:04:51Z).
+- **Prérequis** : `npm i @anthropic-ai/claude-code@<v>` dans `/tmp/veille-work-2026-12-02/cc/v<v>/` pour 2.1.333 et 2.1.334. Faux `/v1/messages` en SSE (`scripts/mock_api.py`, port 18942). Mode `badinput` : le 1er appel renvoie un `tool_use` Read dont l'entrée JSON est `[1,2]`. Comme l'API réelle, le faux serveur répond ensuite HTTP 400 `invalid_request_error` à toute requête dont l'historique contient une entrée non-objet. Mode `think` : bloc thinking signé + texte. Mode `rej400` : HTTP 400 au corps non-Anthropic `{"error":"upstream rejected request"}` dès que l'historique contient du thinking. `scripts/case.sh` lance `claude -p` sous `env -i` avec `ANTHROPIC_BASE_URL=http://127.0.0.1:18942` et `CLAUDE_CODE_MAX_RETRIES=0`.
 
-**a) Prompt avalé par une liste en plusieurs valeurs, A/B**
-
-Sans stdin :
+**a) Entrée d'outil non-objet, A/B**
 
 ```
-$ cd /tmp/veille-work-2026-12-01/cc && scripts/case.sh 2.1.332 ok -p --allowedTools Read Edit 'dis bonjour'
+$ cd /tmp/veille-work-2026-12-02/cc && scripts/case.sh 2.1.333 badinput -p 'lis un fichier'
 [exit=0]
-"dis bonjour" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --
-Error: Input must be provided either through stdin or as a prompt argument when using --print
+API Error: 400 messages.1.content.0.tool_use.input: Input should be a valid dictionary
 cli_exit=1
 --- requêtes au faux serveur :
+  POST n=1 messages=2 thinking_hist=0 tool_use_inputs=[] tool_result=- -> 200
+  POST n=2 messages=4 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=3 messages=4 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=4 messages=4 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=5 messages=5 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=6 messages=5 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=7 messages=5 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
 
-$ cd /tmp/veille-work-2026-12-01/cc && scripts/case.sh 2.1.333 ok -p --allowedTools Read Edit 'dis bonjour'
+$ cd /tmp/veille-work-2026-12-02/cc && scripts/case.sh 2.1.334 badinput -p 'lis un fichier'
 [exit=0]
-"dis bonjour" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --
-Claude Code stopped before granting tools · for a tool list, repeat --allowedTools before it
+FIN-DU-MOCK
+cli_exit=0
+--- requêtes au faux serveur :
+  POST n=1 messages=2 thinking_hist=0 tool_use_inputs=[] tool_result=- -> 200
+  POST n=2 messages=4 thinking_hist=0 tool_use_inputs=[{"__unparsedToolInput": {"raw": "[1,2]", "len": 5}}] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 200
+```
+
+Tour suivant sur la même session (`--continue`) :
+
+```
+$ cd /tmp/veille-work-2026-12-02/cc && scripts/case.sh 2.1.333 badinput -p --continue 'continue'
+[exit=0]
+API Error: 400 messages.1.content.0.tool_use.input: Input should be a valid dictionary
 cli_exit=1
 --- requêtes au faux serveur :
-```
+  POST n=1 messages=4 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=2 messages=4 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=3 messages=4 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=4 messages=5 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=5 messages=5 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
+  POST n=6 messages=5 thinking_hist=0 tool_use_inputs=[[1, 2]] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 400 invalid_request_error
 
-Avec du texte sur stdin (cas d'une routine qui pipe un contexte) :
-
-```
-$ cd /tmp/veille-work-2026-12-01/cc && IN='resume ce texte' scripts/case.sh 2.1.332 ok -p --allowedTools Read Edit 'dis bonjour'
+$ cd /tmp/veille-work-2026-12-02/cc && scripts/case.sh 2.1.334 badinput -p --continue 'continue'
 [exit=0]
-"dis bonjour" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --
 FIN-DU-MOCK
 cli_exit=0
 --- requêtes au faux serveur :
-  POST /v1/messages?beta=true n=1 outils=12 tool_result=-
+  POST n=1 messages=6 thinking_hist=0 tool_use_inputs=[{"__unparsedToolInput": {"raw": "[1,2]", "len": 5}}] tool_result=[{"type": "tool_result", "content": "<tool_use_error>InputValidationError: Read failed due to the following issues:\nThe required parameter `file_path` is missi -> 200
+```
 
-$ cd /tmp/veille-work-2026-12-01/cc && IN='resume ce texte' scripts/case.sh 2.1.333 ok -p --allowedTools Read Edit 'dis bonjour'
+- « a session failing on every request after Claude called a tool with an input that is not an object » est corrigé : **VÉRIFIÉ**. 2.1.333 : exit 1, 6 ou 7 requêtes refusées, et le tour suivant échoue aussi. 2.1.334 : exit 0. L'entrée est renvoyée sous la forme d'un objet `{"__unparsedToolInput": {"raw": "[1,2]", "len": 5}}`.
+- Observation hors doc : avec `CLAUDE_CODE_MAX_RETRIES=0`, 2.1.333 envoie quand même 6 ou 7 fois la requête refusée. La cause n'est pas identifiée (`NON VÉRIFIÉ`).
+
+**b) 400 réécrit par une passerelle après un tour avec thinking, A/B**
+
+```
+$ cd /tmp/veille-work-2026-12-02/cc && scripts/case.sh 2.1.333 think -p 'bonjour' && scripts/case.sh 2.1.333 rej400 -p --continue 'suite'
 [exit=0]
-"dis bonjour" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --
-Claude Code stopped before granting tools · for a tool list, repeat --allowedTools before it
+FIN-DU-MOCK
+cli_exit=0
+--- requêtes au faux serveur :
+  POST n=1 messages=2 thinking_hist=0 tool_use_inputs=[] tool_result=- -> 200
+API Error: 400 {"error":"upstream rejected request"}
 cli_exit=1
 --- requêtes au faux serveur :
-```
+  POST n=1 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=2 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=3 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=4 messages=5 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=5 messages=5 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=6 messages=5 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
 
-Témoins sans écart entre versions (journal complet dans `logs/journal.txt`) : `--allowedTools Read,Edit -- 'dis bonjour'` avec stdin → `FIN-DU-MOCK`, `cli_exit=0` dans les deux versions. `--allowedTools Read Edit -- 'dis bonjour'` (plusieurs valeurs, prompt après `--`) → `FIN-DU-MOCK`, `cli_exit=0` dans les deux. `--allowedTools 'Bash(git' 'log)' Read -- …` → même avertissement « doesn't look like a complete rule » et `cli_exit=0` dans les deux. `--tools Read 'Bash(ls)' -- …` → 2 outils offerts, `cli_exit=0` dans les deux. Exemple :
-
-```
-$ cd /tmp/veille-work-2026-12-01/cc && scripts/case.sh 2.1.333 ok -p --allowedTools 'Bash(git' 'log)' Read -- 'dis bonjour'
+$ cd /tmp/veille-work-2026-12-02/cc && scripts/case.sh 2.1.334 think -p 'bonjour' && scripts/case.sh 2.1.334 rej400 -p --continue 'suite'
 [exit=0]
---allowedTools: "Bash(git" doesn't look like a complete rule, so this list may allow more or less than you meant. A rule looks like Bash or Bash(git *). Check for a missing ")", a space before "(", or text after ")". If a ")" belongs inside your rule, the list may have split there and the quoted text is only part of it: move the whole rule to permissions.allow in settings this session reads. This list has 1 more like it.
 FIN-DU-MOCK
 cli_exit=0
 --- requêtes au faux serveur :
-  POST /v1/messages?beta=true n=1 outils=12 tool_result=-
-```
-
-**b) Edit sur un fichier UTF-16LE de taille impaire, A/B** (`scripts/mkfile.py` écrit BOM `FF FE` + « AB CD\n » en UTF-16LE + 1 octet `0x45`, soit 15 octets)
-
-```
-$ cd /tmp/veille-work-2026-12-01/cc && python3 -I scripts/mkfile.py proj/u16.txt && od -An -tx1 proj/u16.txt && P=/tmp/veille-work-2026-12-01/cc/proj/u16.txt scripts/case.sh 2.1.332 edit -p --allowedTools Read,Edit -- 'modifie u16.txt' ; echo 'après :'; od -An -tx1 proj/u16.txt; stat -c 'taille=%s' proj/u16.txt
-[exit=0]
- ff fe 41 00 42 00 20 00 43 00 44 00 0a 00 45
+  POST n=1 messages=2 thinking_hist=0 tool_use_inputs=[] tool_result=- -> 200
 FIN-DU-MOCK
 cli_exit=0
 --- requêtes au faux serveur :
-  POST /v1/messages?beta=true n=1 outils=12 tool_result=-
-  POST /v1/messages?beta=true n=2 outils=12 tool_result=[{"tool_use_id": "toolu_mock0", "type": "tool_result", "content": "1\tAB CD\n2\t", "cache_control": {"type": "ephemeral"}}]
-  POST /v1/messages?beta=true n=3 outils=12 tool_result=[{"tool_use_id": "toolu_mock1", "type": "tool_result", "content": "The file /tmp/veille-work-2026-12-01/cc/proj/u16.txt has been updated successfully. (file state is current in your context — no need to Read it back)", "cache_control": {"type": "ephemeral"}}]
-après :
- ff fe 58 00 59 00 20 00 43 00 44 00 0a 00
-taille=14
+  POST n=1 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=2 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=3 messages=4 thinking_hist=0 tool_use_inputs=[] tool_result=- -> 200
 
-$ cd /tmp/veille-work-2026-12-01/cc && python3 -I scripts/mkfile.py proj/u16.txt && od -An -tx1 proj/u16.txt && P=/tmp/veille-work-2026-12-01/cc/proj/u16.txt scripts/case.sh 2.1.333 edit -p --allowedTools Read,Edit -- 'modifie u16.txt' ; echo 'après :'; od -An -tx1 proj/u16.txt; stat -c 'taille=%s' proj/u16.txt
+$ cd /tmp/veille-work-2026-12-02/cc && scripts/case.sh 2.1.334 think -p 'bonjour' && E=CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1 scripts/case.sh 2.1.334 rej400 -p --continue 'suite'
 [exit=0]
- ff fe 41 00 42 00 20 00 43 00 44 00 0a 00 45
 FIN-DU-MOCK
 cli_exit=0
 --- requêtes au faux serveur :
-  POST /v1/messages?beta=true n=1 outils=12 tool_result=-
-  POST /v1/messages?beta=true n=2 outils=12 tool_result=[{"tool_use_id": "toolu_mock0", "type": "tool_result", "content": "1\tAB CD\n2\t\n\n[This file starts with the UTF-16LE byte-order mark (FF FE) but has an odd number of bytes. Its last byte is not shown above. Edit will refuse it until its length is fixed; Write can replace it.]", "cache_control": {
-  POST /v1/messages?beta=true n=3 outils=12 tool_result=[{"type": "tool_result", "content": "<tool_use_error>File starts with the UTF-16LE byte-order mark (FF FE) but has an odd number of bytes. Saving it would drop its last byte, so nothing was written. Fix its length with a shell command, or ask the user, then Read it again.</tool_use_error>", "is_erro
-après :
- ff fe 41 00 42 00 20 00 43 00 44 00 0a 00 45
-taille=15
+  POST n=1 messages=2 thinking_hist=0 tool_use_inputs=[] tool_result=- -> 200
+API Error: 400 {"error":"upstream rejected request"}
+cli_exit=1
+--- requêtes au faux serveur :
+  POST n=1 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=2 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=3 messages=4 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=4 messages=5 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=5 messages=5 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
+  POST n=6 messages=5 thinking_hist=1 tool_use_inputs=[] tool_result=- -> 400 passerelle
 ```
-(Les lignes `tool_result` sont coupées à 300 caractères par le faux serveur.) Un premier essai a échoué parce que `xxd` est absent de la machine (`xxd: command not found`), d'où le passage à `od`. La sortie de cet essai est dans le journal.
 
-**Doc contre réalité** :
+- « an unknown 400 … is silently resent, then without earlier thinking » : **VÉRIFIÉ**. Une relance à l'identique (n=2), puis une relance avec `thinking_hist=0` (n=3) qui réussit. Aucun message n'est affiché, la sortie est seulement `FIN-DU-MOCK`. En 2.1.333 : exit 1.
+- « `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` turns it off » : **VÉRIFIÉ**. Avec la variable, 2.1.334 se comporte comme 2.1.333 (exit 1, thinking jamais retiré).
+- 422 : **NON VÉRIFIÉ** (seul le 400 a été testé).
+- **Verdict : PASS** — les deux corrections annoncées se reproduisent en A/B et le réglage de désactivation agit.
 
-| Affirmation (CHANGELOG 2.1.333) | Étiquette |
-|---|---|
-| `--allowedTools` arrête le lancement sur certaines listes données en plusieurs valeurs | `VÉRIFIÉ` pour le cas où le prompt est avalé par la liste : `cli_exit=1` et aucune requête en 2.1.333, même avec stdin ; en 2.1.332, la session tourne sur stdin |
-| … idem pour `--tools` | `NON VÉRIFIÉ` (seul `--tools Read 'Bash(ls)' -- …` testé, sans écart ; le cas prompt avalé par `--tools` n'a pas été lancé) |
-| Plusieurs valeurs avec le prompt après `--` restent acceptées | `VÉRIFIÉ` (`cli_exit=0` dans les deux versions) |
-| Edit refuse un fichier UTF-16LE (BOM `FF FE`) de taille impaire au lieu de perdre le dernier octet | `VÉRIFIÉ` (2.1.332 : 15 → 14 octets, `0x45` perdu, « updated successfully » ; 2.1.333 : erreur d'outil, fichier intact) |
-| Read signale aussi le problème au modèle | `VÉRIFIÉ` (note ajoutée au résultat de Read en 2.1.333 seulement) |
-| NotebookEdit refuse aussi ce fichier | `NON VÉRIFIÉ` (non testé) |
+### 2. anthropic (SDK Python) 2.16.0 — outil `bash` : processus tués, sortie coupée et sauvegardée
 
-**Verdict : `PASS`** — les deux changements testés se comportent comme annoncés, avec un A/B net contre 2.1.332.
+- **Sujet** : 3 (sandboxes, reprise sur erreur) et 1 (Managed Agents). **Ce que ça change pour moi** : avec l'outil `bash` du SDK, un timeout ou une annulation ne laisse plus de processus orphelins. Une sortie énorme ne remplit plus le contexte : environ 30 000 caractères, plus un fichier avec tout. **Effort** : ~15 min (mise à jour, et `BashSession.start()` à la place de `BashSession(...)` si je l'instancie moi-même).
+- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, section « 2.16.0 (2026-12-01) » : « kill what the `bash` tool's shell started, and save long output to a file — A timeout or a cancellation kills the shell and its background jobs. Once a shell has ended, `bash` refuses calls until one passes `restart`. A command may run for 295 seconds (was 120). Output is stdout and then stderr (stderr first for a failed command), cut after 30,000 characters (was the last 100 KiB), with the path of a file that has the rest. » Date vérifiée sur PyPI : 2.16.0 publiée le 2026-12-01T16:39:39Z (2.15.0 : 2026-11-30T19:30:59Z).
+- **Prérequis** : `uv venv -p 3.11 v<v> && uv pip install -p v<v>/bin/python anthropic==<v>` dans `/tmp/veille-work-2026-12-02/anth/` pour 2.15.0 et 2.16.0. Script `scripts/bash_test.py <cas>` : il pilote `anthropic.lib.tools.agent_toolset.BashSession.start(<wd>, env={PATH, HOME})` directement, sans appel API.
 
----
-
-### 2. anthropic (SDK Python) 2.15.0 — jeton jeté après un 401, même sans relance
-
-- **Sujet** : 1 (API) et 3 (reprise sur erreur). **Ce que ça change pour moi** : un worker qui utilise `credentials=` (jetons OAuth ou fédération) avec `max_retries=0` ne reste plus bloqué sur un jeton refusé : l'appel suivant en demande un nouveau. Le premier appel échoue toujours, c'est à moi de le relancer. **Effort** : ~5 min (montée de version, aucun changement de code).
-- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, section « 2.15.0 (2026-11-30) » : « **credentials:** refresh after a 401 even if a hook changes the Authorization header. A 401 now also drops the cached token when `max_retries=0`, so the next call refreshes it. » et « stop processes sharing one login from refreshing each other's tokens in a loop ». Date vérifiée sur PyPI : 2.15.0 publiée le 2026-11-30T19:30:59Z (2.14.0 : 2026-11-24T21:01:46Z). Tag : https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.15.0.
-- **Prérequis** : `uv venv -q -p 3.11 v<v> && VIRTUAL_ENV=v<v> uv pip install -q anthropic==<v>` pour 2.14.0 et 2.15.0, dans `/tmp/veille-work-2026-12-01/anth/`.
-- **Diff des paquets installés** : `lib/credentials/_auth.py` lit maintenant la réponse dans `auth_flow` et appelle `_invalidate_rejected(token)` sur un 401. `_client.py` n'invalide plus le cache dans `_should_retry`, qui ne sert plus qu'à décider de la relance unique.
-
-**Scénario** (`scripts/cred401.py <r0|r2|hook>`) : faux serveur `/v1/messages` sur 127.0.0.1 qui refuse en 401 le jeton `jeton-factice-1` et accepte les autres. Fournisseur de jetons factice qui compte ses appels (`jeton-factice-1`, `-2`…, expiration dans 1 h).
+**a) Ordre stdout/stderr (quickstart)**
 
 ```
-$ cd /tmp/veille-work-2026-12-01/anth && timeout 60 env -i HOME=/tmp/veille-work-2026-12-01/anth PATH=/usr/bin:/bin v2.14.0/bin/python -I scripts/cred401.py r0
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.15.0/bin/python -I scripts/bash_test.py ordre
 [exit=0]
-anthropic 2.14.0 | scénario r0
-appel 1 : AuthenticationError HTTP 401
-appel 2 : AuthenticationError HTTP 401
-jetons reçus par le serveur : ['jeton-factice-1', 'jeton-factice-1']
-appels au fournisseur : 1
+anthropic 2.15.0
+'echo OUT; echo ERR >&2' -> 'OUT\nERR' exit 0
+'echo OUT; echo ERR >&2; false' -> 'OUT\nERR' exit 1
 
-$ cd /tmp/veille-work-2026-12-01/anth && timeout 60 env -i HOME=/tmp/veille-work-2026-12-01/anth PATH=/usr/bin:/bin v2.15.0/bin/python -I scripts/cred401.py r0
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.16.0/bin/python -I scripts/bash_test.py ordre
 [exit=0]
-anthropic 2.15.0 | scénario r0
-appel 1 : AuthenticationError HTTP 401
-appel 2 : OK texte=ok
-jetons reçus par le serveur : ['jeton-factice-1', 'jeton-factice-2']
-appels au fournisseur : 2
+anthropic 2.16.0
+'echo OUT; echo ERR >&2' -> 'OUT\n\nERR' exit 0
+'echo OUT; echo ERR >&2; false' -> 'ERR\n\nOUT' exit 1
 ```
 
-Témoins sans écart : avec `max_retries=2` (`r2`), les deux versions relancent une fois avec un nouveau jeton et réussissent. Avec un hook de requête `httpx2` qui réécrit `Authorization` (`hook`), même résultat dans les deux versions :
+- « stdout and then stderr (stderr first for a failed command) » : **VÉRIFIÉ** (2.16.0 met stderr en tête quand la commande échoue ; 2.15.0 garde l'ordre d'écriture).
+
+**b) Timeout avec un job en arrière-plan (cas limite)**
 
 ```
-$ cd /tmp/veille-work-2026-12-01/anth && timeout 60 env -i HOME=/tmp/veille-work-2026-12-01/anth PATH=/usr/bin:/bin v2.14.0/bin/python -I scripts/cred401.py hook
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.15.0/bin/python -I scripts/bash_test.py timeout
 [exit=0]
-anthropic 2.14.0 | scénario hook
-appel 1 : OK texte=ok
-jetons reçus par le serveur : ['jeton-factice-1-via-hook', 'jeton-factice-2-via-hook']
-appels au fournisseur : 2
+anthropic 2.15.0
+TimeoutError après 2.0s, message='bash command timed out after 2s'
+job de fond 1008 vivant: True | shell fermé: True
+appel suivant -> RuntimeError bash session terminated; restart required
+(job tué à la main)
 
-$ cd /tmp/veille-work-2026-12-01/anth && timeout 60 env -i HOME=/tmp/veille-work-2026-12-01/anth PATH=/usr/bin:/bin v2.15.0/bin/python -I scripts/cred401.py hook
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.16.0/bin/python -I scripts/bash_test.py timeout
 [exit=0]
-anthropic 2.15.0 | scénario hook
-appel 1 : OK texte=ok
-jetons reçus par le serveur : ['jeton-factice-1-via-hook', 'jeton-factice-2-via-hook']
-appels au fournisseur : 2
-```
-(Sorties `r2` des deux versions identiques : `appel 1 : OK texte=ok`, jetons `['jeton-factice-1', 'jeton-factice-2']`, 2 appels au fournisseur.)
-
-**Doc contre réalité** :
-
-| Affirmation (CHANGELOG 2.15.0) | Étiquette |
-|---|---|
-| Avec `max_retries=0`, un 401 vide le jeton en cache et l'appel suivant le rafraîchit | `VÉRIFIÉ` (2.14.0 renvoie le jeton refusé et échoue encore ; 2.15.0 obtient `jeton-factice-2` et réussit) |
-| Rafraîchissement après un 401 même si un hook change l'en-tête `Authorization` | `NON VÉRIFIÉ` (avec un hook de requête `httpx2`, 2.14.0 se comporte déjà bien : mon scénario ne reproduit pas le défaut d'origine) |
-| Des processus qui partagent un même login ne se rafraîchissent plus mutuellement en boucle | `NON VÉRIFIÉ` (non testé : demande un fournisseur sur disque partagé entre processus) |
-| Un 401 tardif pour un ancien jeton ne force pas de nouveau rafraîchissement (`_invalidate_rejected`, docstring) | `NON VÉRIFIÉ` (concurrence non simulée) |
-
-**Verdict : `PASS`** — le comportement annoncé pour `max_retries=0` est confirmé par A/B ; les autres points n'ont pas pu être reproduits ou n'ont pas été testés.
-
----
-
-### 3. Claude Agent SDK TypeScript 0.3.333 — `mcpServersDelivery` passe à `'initialize'` par défaut
-
-- **Sujet** : 1 (Agent SDK) et 3 (harnais : secrets hors ligne de commande). **Ce que ça change pour moi** : les `env` et `headers` de mes serveurs MCP ne sont plus visibles dans `ps` par défaut. Mais toute appli qui lance un Claude Code plus ancien que 2.1.326 via `pathToClaudeCodeExecutable` casse au démarrage : il faut monter la CLI ou mettre `mcpServersDelivery: 'argv'`. **Effort** : ~15 min pour vérifier la version de CLI de chaque appli SDK ; 0 si j'utilise la CLI embarquée.
-- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section 0.3.333 : « **Breaking:** Changed the `mcpServersDelivery` default to `'initialize'`: apps that start their own Claude Code older than 2.1.326 with stdio, HTTP or SSE `mcpServers` must update it or set `'argv'` ». Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.333 publiée le 2026-11-30T19:07:51Z (0.3.332 : 2026-11-24T22:09:06Z).
-- **Prérequis** : `npm i @anthropic-ai/claude-agent-sdk@<v>` dans `/tmp/veille-work-2026-12-01/sdk/v<v>/` (0.3.332 et 0.3.333) ; `npm i @anthropic-ai/claude-code@2.1.325` dans `/tmp/veille-work-2026-12-01/cc/v2.1.325/` pour le cas « CLI trop ancienne ». `scripts/delivery.mjs <version SDK> <fake|bundled|chemin CLI> [argv|initialize|defaut]` lance `query()` avec un serveur MCP stdio minimal (`scripts/mcp_server.mjs`, un outil `sonde_veille`) dont `env` contient `VEILLE_SONDE=valeur-factice-de-test`. `scripts/fake_cli.sh` est un faux exécutable qui consigne argv et la 1re ligne de stdin. Faux endpoint : `cc/scripts/mock_api.py` en mode `ok` sur le port 18941.
-- **Diff de la doc** (`sdk.d.ts`) : `@default 'argv'` en 0.3.332, `@default 'initialize'` en 0.3.333.
-
-**a) Où partent les serveurs MCP, A/B avec un faux exécutable**
-
-```
-$ cd /tmp/veille-work-2026-12-01/sdk && timeout 60 env -i PATH=/opt/node22/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-01/sdk/home node scripts/delivery.mjs 0.3.332 fake; echo '--- faux CLI :'; grep -n 'mcp-config\|VEILLE\|stdin1' logs/fake_cli.log | cut -c1-400
-[exit=0]
-sdk 0.3.332 | cli fake | mcpServersDelivery defaut
-(node:1526) [CLAUDE_SDK_MCP_SERVERS_ARGV_DEPRECATED] DeprecationWarning: This app starts its own Claude Code (pathToClaudeCodeExecutable or spawnClaudeCodeProcess) and sets no mcpServersDelivery, so its MCP servers go on Claude Code's command line, where other users of the machine can read their env and headers. That default is deprecated: a future SDK release sends them over stdin instead ('initialize'), which a Claude Code older than the one bundled with this SDK cannot read, so those sessions would then fail to start. Set mcpServersDelivery: 'initialize' once that Claude Code is at least the bundled version, or mcpServersDelivery: 'argv' to stay on the command line. Either setting stops this warning.
-(Use `node --trace-deprecation ...` to show where the warning was created)
-process warning: This app starts its own Claude Code (pathToClaudeCodeExecutable or spawnClaudeCodeProcess) and sets no mcpServersDelivery, so its MCP servers go on Claude Code's command line, where other users of the machine can read their env and headers. That default is deprecated: a future SDK release sends them
-ERREUR: Claude Code process exited with code 1
---- faux CLI :
-8:  [--mcp-config]
-9:  [{"mcpServers":{"sonde":{"type":"stdio","command":"/opt/node22/bin/node","args":["/tmp/veille-work-2026-12-01/sdk/scripts/mcp_server.mjs"],"env":{"VEILLE_SONDE":"valeur-factice-de-test"}}}}]
-12:stdin1: {"request_id":"lnxeglzfl4","type":"control_request","request":{"subtype":"initialize","systemPrompt":[""]}}
-
-$ cd /tmp/veille-work-2026-12-01/sdk && timeout 60 env -i PATH=/opt/node22/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-01/sdk/home node scripts/delivery.mjs 0.3.333 fake; echo '--- faux CLI :'; grep -n 'mcp-config\|VEILLE\|stdin1' logs/fake_cli.log | cut -c1-400
-[exit=0]
-sdk 0.3.333 | cli fake | mcpServersDelivery defaut
-ERREUR: Claude Code process exited with code 1
---- faux CLI :
-11:stdin1: {"request_id":"i79qm1lzozb","type":"control_request","request":{"subtype":"initialize","systemPrompt":[""],"mcpServers":{"sonde":{"type":"stdio","command":"/opt/node22/bin/node","args":["/tmp/veille-work-2026-12-01/sdk/scripts/mcp_server.mjs"],"env":{"VEILLE_SONDE":"valeur-factice-de-test"}}}}}
-```
-(`ERREUR … code 1` est attendu : le faux exécutable sort toujours en 1 après avoir consigné ce qu'il reçoit.)
-
-**b) CLI embarquée, faux endpoint API, A/B**
-
-```
-$ cd /tmp/veille-work-2026-12-01/sdk && timeout 120 env -i PATH=/opt/node22/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-01/sdk/home node scripts/delivery.mjs 0.3.332 bundled
-[exit=0]
-sdk 0.3.332 | cli bundled | mcpServersDelivery defaut
-init: mcp_servers = [{"name":"sonde","status":"connected","source":"dynamic"}] | outils mcp = ["mcp__sonde__sonde_veille"]
-result: success "FIN-DU-MOCK"
-initializationResult.mcp_servers_applied = undefined
-
-$ cd /tmp/veille-work-2026-12-01/sdk && timeout 120 env -i PATH=/opt/node22/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-01/sdk/home node scripts/delivery.mjs 0.3.333 bundled
-[exit=0]
-sdk 0.3.333 | cli bundled | mcpServersDelivery defaut
-init: mcp_servers = [{"name":"sonde","status":"connected","source":"dynamic"}] | outils mcp = ["mcp__sonde__sonde_veille"]
-result: success "FIN-DU-MOCK"
-initializationResult.mcp_servers_applied = true
+anthropic 2.16.0
+TimeoutError après 2.0s, message='\ncommand timed out after 2s\n\navant'
+job de fond 1024 vivant: False | shell fermé: True
+appel suivant -> RuntimeError bash session terminated; restart required
 ```
 
-**c) Cas limite : Claude Code 2.1.325 lancé via `pathToClaudeCodeExecutable` avec le SDK 0.3.333**
+**c) Annulation de la tâche asyncio**
 
 ```
-$ cd /tmp/veille-work-2026-12-01/sdk && timeout 120 env -i PATH=/opt/node22/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-01/sdk/home node scripts/delivery.mjs 0.3.333 /tmp/veille-work-2026-12-01/cc/v2.1.325/node_modules/.bin/claude defaut
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.15.0/bin/python -I scripts/bash_test.py annul
 [exit=0]
-sdk 0.3.333 | cli /tmp/veille-work-2026-12-01/cc/v2.1.325/node_modules/.bin/claude | mcpServersDelivery defaut
-ERREUR: This Claude Code (version 2.1.325) is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop 
+anthropic 2.15.0
+CancelledError reçue
+job de fond 1039 vivant: True | shell fermé: True
+(job tué à la main)
 
-$ cd /tmp/veille-work-2026-12-01/sdk && timeout 120 env -i PATH=/opt/node22/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-01/sdk/home node scripts/delivery.mjs 0.3.333 /tmp/veille-work-2026-12-01/cc/v2.1.325/node_modules/.bin/claude argv
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.16.0/bin/python -I scripts/bash_test.py annul
 [exit=0]
-sdk 0.3.333 | cli /tmp/veille-work-2026-12-01/cc/v2.1.325/node_modules/.bin/claude | mcpServersDelivery argv
-init: mcp_servers = [{"name":"sonde","status":"connected","source":"dynamic"}] | outils mcp = ["mcp__sonde__sonde_veille"]
-result: success "FIN-DU-MOCK"
-initializationResult.mcp_servers_applied = undefined
+anthropic 2.16.0
+CancelledError reçue
+job de fond 1055 vivant: False | shell fermé: True
 ```
-(Le message d'erreur est coupé à 300 caractères par mon script. Le faux endpoint a reçu 3 requêtes `POST` au total : b) ×2 et c) `argv`, aucune pour c) `defaut`. Vérifié par `grep -c POST logs/mock.log` → `3`.)
 
-**Doc contre réalité** :
+- « A timeout or a cancellation kills the shell and its background jobs » : **VÉRIFIÉ** (le `sleep 300 &` survit en 2.15.0 et meurt en 2.16.0, dans les deux cas).
+- « Once a shell has ended, `bash` refuses calls » : **VÉRIFIÉ** au niveau de `BashSession` (`RuntimeError … restart required`). On note que 2.15.0 refusait déjà. Le paramètre `restart` de l'outil `bash` lui-même : **NON VÉRIFIÉ**.
+- Le message de `TimeoutError` contient maintenant la sortie déjà produite (`avant`) : constaté, non annoncé tel quel dans le changelog.
 
-| Affirmation (CHANGELOG 0.3.333 et `sdk.d.ts`) | Étiquette |
-|---|---|
-| `mcpServersDelivery` vaut `'initialize'` par défaut : serveurs envoyés sur stdin, `env` hors ligne de commande | `VÉRIFIÉ` (0.3.332 : `--mcp-config` avec `VEILLE_SONDE` en argv ; 0.3.333 : rien en argv, serveurs dans la requête `initialize`) |
-| Une CLI antérieure à 2.1.326 lancée via `pathToClaudeCodeExecutable` échoue au démarrage | `VÉRIFIÉ` (2.1.325 : session terminée, aucune requête au modèle) |
-| `'argv'` fonctionne avec toute version de Claude Code | `VÉRIFIÉ` pour 2.1.325 (serveur connecté, outil exposé) |
-| `initializationResult().mcp_servers_applied` vaut `true` quand la CLI a pris les serveurs | `VÉRIFIÉ` (`true` avec la CLI embarquée en 0.3.333) |
-| La CLI embarquée convient sans changement | `VÉRIFIÉ` (serveur `connected`, outil `mcp__sonde__sonde_veille` exposé) |
-| Avertissement de dépréciation en 0.3.332 quand on lance sa propre CLI sans `mcpServersDelivery` | `VÉRIFIÉ` (`CLAUDE_SDK_MCP_SERVERS_ARGV_DEPRECATED`) |
-| Serveurs HTTP/SSE, `spawnClaudeCodeProcess`, `--sdk-url` qui force `--mcp-config`, `tool_progress.description` | `NON VÉRIFIÉ` (non testés) |
+**d) Sortie longue (100 000 caractères)**
 
-**Verdict : `PASS`** — le changement cassant se comporte exactement comme documenté, et le message d'erreur dit quoi faire.
+```
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.15.0/bin/python -I scripts/bash_test.py long
+[exit=0]
+anthropic 2.15.0
+longueur sortie: 100004 exit 0
+début: 'aaaaaaaaaaaaaaaaaaaa' | fin: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nFIN'
+
+$ cd /tmp/veille-work-2026-12-02/anth && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/anth/wd v2.16.0/bin/python -I scripts/bash_test.py long
+[exit=0]
+anthropic 2.16.0
+longueur sortie: 30147 exit 0
+début: 'aaaaaaaaaaaaaaaaaaaa' | fin: 'aaaaaaaaaaaaa\n\n... [3 lines truncated] Full output saved to: /tmp/bash-output-wq1jugkb/tmpu0i3pme3.txt — use read with view_range to read specific portions. ...'
+fichier: /tmp/bash-output-wq1jugkb/tmpu0i3pme3.txt taille: 100005 contient FIN: True
+fichier existe après close: False
+```
+
+- « cut after 30,000 characters … with the path of a file that has the rest » : **VÉRIFIÉ**. 30 147 caractères renvoyés, notice comprise. Le fichier fait 100 005 octets, se termine par `FIN` et disparaît après `close()`. Il est écrit dans le `/tmp` système, pas dans le répertoire de travail : à savoir pour une sandbox.
+- « 295 seconds (was 120) » et « (was the last 100 KiB) » : **VÉRIFIÉ** par lecture des constantes installées :
+
+```
+$ cd /tmp/veille-work-2026-12-02/anth && grep -nE '^BASH_(OUTPUT_LIMIT|DEFAULT_TIMEOUT)|^_?READ_VIEW|110_000|256 \* 1024' v2.15.0/lib/python3.11/site-packages/anthropic/lib/tools/agent_toolset.py
+[exit=0]
+98:BASH_OUTPUT_LIMIT = 100 * 1024
+99:BASH_DEFAULT_TIMEOUT = 120.0
+100:DEFAULT_MAX_FILE_BYTES = 256 * 1024
+
+$ cd /tmp/veille-work-2026-12-02/anth && grep -nE '^BASH_(OUTPUT_LIMIT|DEFAULT_TIMEOUT)|^_?READ_VIEW|110_000|256 \* 1024' v2.16.0/lib/python3.11/site-packages/anthropic/lib/tools/agent_toolset.py
+[exit=0]
+104:BASH_OUTPUT_LIMIT = 30_000
+105:BASH_DEFAULT_TIMEOUT = 295.0
+108:DEFAULT_MAX_FILE_BYTES = 256 * 1024
+110:_DEFAULT_MAX_READ_BYTES = 110_000
+```
+
+- `max_concurrent_calls`, support Managed Agents sur Bedrock, `storage_not_ready` et seuil `view_range` de 110 000 octets à l'usage : **NON VÉRIFIÉ** (session Managed Agents réelle nécessaire, hors périmètre).
+- **Verdict : PASS** — les 5 affirmations testées sur l'outil `bash` se vérifient en A/B. Seul le message `[3 lines truncated]` est discutable, pour une sortie qui fait 3 lignes en tout.
+
+### 3. deepagents 0.7.44 — règles `FilesystemPermission` invalides refusées, `read_file` à 1000 lignes
+
+- **Sujet** : 2 (LangGraph/deepagents) et 3 (permissions). **Ce que ça change pour moi** : en 0.7.43, une faute de frappe dans une règle de refus (`"Deny"`, `["Write"]`) donnait une règle qui **ne bloque rien**, sans erreur. 0.7.44 lève une exception au démarrage, mais il faut vérifier mes règles avant de mettre à jour, car un code mal écrit plante maintenant. **Effort** : ~20 min (grep des `FilesystemPermission`, mise à jour, relance).
+- **Source** : dépôt officiel https://github.com/langchain-ai/deepagents, journal entre les tags `deepagents==0.7.43` et `deepagents==0.7.44` (https://github.com/langchain-ai/deepagents/releases/tag/deepagents%3D%3D0.7.44) : commit `73b75ea` du 2026-11-30 « fix(sdk): reject invalid `FilesystemPermission` values (#8078) » et commit `1d47be4` du 2026-11-30 « fix(sdk,code): raise the default `read_file` limit to 1000 lines (#8081) ». Date vérifiée sur PyPI : 0.7.44 publiée le 2026-12-01T15:16:54Z (0.7.43 : 2026-11-28T22:28:08Z).
+- **Prérequis** : `uv venv -p 3.11 v<v> && uv pip install -p v<v>/bin/python deepagents==<v>` dans `/tmp/veille-work-2026-12-02/da/` (langgraph 1.2.25 tiré dans les deux cas). Script `scripts/da_test.py <perm|read> <racine>` : `create_deep_agent` avec un modèle factice (`GenericFakeChatModel`) et `FilesystemBackend(virtual_mode=True)`. Aucun appel réseau.
+
+**a) Règles mal écrites, puis tentative d'écriture sous la règle (cas limite)**
+
+```
+$ cd /tmp/veille-work-2026-12-02/da && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/da v0.7.43/bin/python -I scripts/da_test.py perm /tmp/veille-work-2026-12-02/da/root-0.7.43
+[exit=0]
+deepagents 0.7.43
+  mode='Deny'                    construction acceptée ; write_file -> 'Updated file /secret.txt' ; écrit sur disque : True
+  mode='block'                   construction acceptée ; write_file -> 'Updated file /secret.txt' ; écrit sur disque : True
+  operations='write' (chaîne)    construction acceptée ; write_file -> 'Error: permission denied for write on /secret.txt' ; écrit sur disque : False
+  operations=[]                  construction acceptée ; write_file -> 'Updated file /secret.txt' ; écrit sur disque : True
+  operations=['Write']           construction acceptée ; write_file -> 'Updated file /secret.txt' ; écrit sur disque : True
+  témoin valide mode='deny'      construction acceptée ; write_file -> 'Error: permission denied for write on /secret.txt' ; écrit sur disque : False
+
+$ cd /tmp/veille-work-2026-12-02/da && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/da v0.7.44/bin/python -I scripts/da_test.py perm /tmp/veille-work-2026-12-02/da/root-0.7.44
+[exit=0]
+deepagents 0.7.44
+  mode='Deny'                    construction refusée : ValueError: Permission mode must be 'allow', 'deny', or 'interrupt': 'Deny'
+  mode='block'                   construction refusée : ValueError: Permission mode must be 'allow', 'deny', or 'interrupt': 'block'
+  operations='write' (chaîne)    construction refusée : TypeError: Permission operations must be a list, not a string; use ['read'] or ['write']
+  operations=[]                  construction refusée : ValueError: Permission operations must not be empty
+  operations=['Write']           construction refusée : ValueError: Permission operation must be 'read' or 'write': 'Write'
+  témoin valide mode='deny'      construction acceptée ; write_file -> 'Error: permission denied for write on /secret.txt' ; écrit sur disque : False
+```
+
+- « reject invalid `FilesystemPermission` values » : **VÉRIFIÉ**, les 5 formes invalides sont refusées avec un message explicite et la règle valide marche toujours. En 0.7.43, 4 des 5 laissaient passer l'écriture. `operations="write"` en chaîne bloquait par hasard.
+
+**b) `read_file` sans `limit` sur un fichier de 1500 lignes (quickstart)**
+
+```
+$ cd /tmp/veille-work-2026-12-02/da && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/da v0.7.43/bin/python -I scripts/da_test.py read /tmp/veille-work-2026-12-02/da/root-0.7.43
+[exit=0]
+deepagents 0.7.43
+  lignes renvoyées : 100 | première : ligne 1 | dernière : ligne 100
+  fin du résultat : 76 ligne 77 ligne 78 ligne 79 ligne 80 ligne 81 ligne 82 ligne 83 ligne 84 ligne 85 ligne 86 ligne 87 ligne 88 ligne 89 ligne 90 ligne 91 ligne 92 ligne 93 ligne 94 ligne 95 ligne 96 ligne 97 ligne 98 ligne 99 ligne 100
+
+$ cd /tmp/veille-work-2026-12-02/da && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-02/da v0.7.44/bin/python -I scripts/da_test.py read /tmp/veille-work-2026-12-02/da/root-0.7.44
+[exit=0]
+deepagents 0.7.44
+  lignes renvoyées : 1000 | première : ligne 1 | dernière : ligne 1000
+  fin du résultat : ligne 979 ligne 980 ligne 981 ligne 982 ligne 983 ligne 984 ligne 985 ligne 986 ligne 987 ligne 988 ligne 989 ligne 990 ligne 991 ligne 992 ligne 993 ligne 994 ligne 995 ligne 996 ligne 997 ligne 998 ligne 999 ligne 1000
+```
+
+- « raise the default `read_file` limit to 1000 lines » : **VÉRIFIÉ** (100 → 1000). Dans les deux versions, rien dans le résultat n'indique au modèle que le fichier continue après la dernière ligne renvoyée (constat, pas une affirmation de la doc).
+- Déchargement des médias (`a62fd1d`) : **NON VÉRIFIÉ**, non testé.
+- **Verdict : PASS** — les deux changements se reproduisent en A/B ; le défaut corrigé (règle de refus inopérante en silence) est réel en 0.7.43.
 
 ---
 
@@ -270,33 +294,35 @@ initializationResult.mcp_servers_applied = undefined
 
 | Élément | Version et date (source officielle) | Sujet | Note |
 |---|---|---|---|
-| openai-agents (Python) | 0.26.1, PyPI 2026-11-30T18:59:38Z ; https://pypi.org/project/openai-agents/0.26.1/ | 5, 3 | `NON TESTÉ`. Version de correctif après la 0.26.0 testée le 2026-11-29. Notes non lues (API GitHub inaccessible), contenu `NON VÉRIFIÉ`. Effort ~30 min |
-| @anthropic-ai/sdk (TypeScript) | 1.15.0, npm 2026-11-30T19:36:24Z ; https://www.npmjs.com/package/@anthropic-ai/sdk/v/1.15.0 | 1 | `NON TESTÉ`. Notes non lues, contenu `NON VÉRIFIÉ`. Probablement le pendant TS de la 2.15.0 Python (non vérifié). Effort ~30 min |
-| openai (Python) | 3.61.0, PyPI 2026-11-30T21:22:27Z ; https://pypi.org/project/openai/3.61.0/ | 5 | `NON TESTÉ`. Notes non lues. Effort ~30 min |
-| Hermes Agent | `rc.2-v0.23.6`, tag annoté le 2026-11-29T20:37:04Z (tagger, `git fetch --depth 1 --filter=blob:none … refs/tags/rc.2-v0.23.6` puis `git cat-file -p`), commit du 2026-11-29T14:13:27-06:00 ; https://github.com/NousResearch/hermes-agent/releases/tag/rc.2-v0.23.6 | 2 | `NON TESTÉ`. Préversion seulement, dans la fenêtre de 8 jours. Notes non lues. À tester quand `v0.23.6` stable sort |
+| Claude Agent SDK TypeScript | 0.3.334, npm 2026-12-01T18:58:37Z ; https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md | 1 | `NON TESTÉ`. Parité avec Claude Code 2.1.334. Le seuil d'auto-compaction par défaut passe à environ 400K sur la plupart des modèles 1M (déploiement progressif) ; pour garder 1M, régler `autoCompactWindow`. Cela touche le coût et la longueur des sessions. Effort ~30 min |
+| LangGraph | 1.2.25, PyPI 2026-12-01T15:43:03Z ; tag `1.2.25` de https://github.com/langchain-ai/langgraph | 2 | `NON TESTÉ`. D'après le journal git : `stream_mode="tools"` diffusé en direct, `"tools"` ajouté au type `StreamMode`, ids de messages attribués avant sauvegarde par `add_messages`. Effort ~30 min |
+| openai-agents (Python) | 0.26.2, PyPI 2026-12-01T18:48:04Z ; https://pypi.org/project/openai-agents/0.26.2/ | 5, 3 | `NON TESTÉ`. Notes non lues, contenu `NON VÉRIFIÉ`. Effort ~30 min |
+| LangSmith (Python) | 0.16.4, PyPI 2026-12-01T18:49:00Z ; https://pypi.org/project/langsmith/0.16.4/ | 3 | `NON TESTÉ`. Notes non lues. À revoir pour le défaut `wrap_mcp_server` + FastMCP vu le 2026-11-30. Effort ~30 min |
+| SGLang | 1.0.0, PyPI 2026-12-01T09:44:43Z ; https://pypi.org/project/sglang/1.0.0/ | 7 | `NON TESTÉ`. Version majeure d'un moteur d'inférence. Pas de GPU ici : aucun test possible. Notes non lues |
 
-Vus sans être retenus : Claude Code 2.1.333 contient aussi un plafond de 8 réveils pour un hook `asyncRewake` qui sort en code 2 (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`) et une sortie de `claude -p` qui n'est plus tronquée quand le lecteur est lent : intéressants pour mes routines, non testés faute de temps. crewai 1.15.47 (2026-11-30) et préversions `@mastra/core` 1.87.0-alpha, Codex 0.174.0-alpha, Gemini CLI 0.73.0-nightly : hors priorité ou préversions.
+Vus sans être retenus : `@anthropic-ai/sdk` 1.16.0 (npm 2026-12-01T16:45:47Z, probablement le pendant TS de la 2.16.0 Python, `NON VÉRIFIÉ`), openai 3.62.0 (2026-12-01), crewai 1.15.47 (2026-11-30), préversions Codex 0.174.0-alpha.17 et Gemini CLI 0.72.0-preview.1. Claude Code 2.1.334 contient aussi la relance sans thinking quand le thinking désactivé est refusé, et la fin de la compaction inutile après un `max_tokens` sans texte. Ces deux points sont intéressants mais non testés faute de temps.
 
 ## Limites
 
-- **Pas de GPU** : le sujet 7 (inférence) n'est pas testé, et le rapport ne contient aucune affirmation de performance. Aucune nouvelle version de vLLM ou SGLang dans la fenêtre (vLLM 0.34.0 : 2026-11-16 ; SGLang 0.5.23 : 2026-10-30).
-- **Hors réseau et faux environnements** : faux endpoint `/v1/messages`, faux fournisseur de jetons, faux exécutable Claude Code. Aucun vrai fournisseur n'a été contacté, donc le comportement réel de l'API Anthropic face à ces cas n'est pas observé.
+- **Pas de GPU** : le sujet 7 (inférence) n'est pas testé (SGLang 1.0.0 seulement au Radar), et le rapport ne contient aucune affirmation de performance.
+- **Hors réseau et faux environnements** : faux endpoint `/v1/messages` (dont une fausse passerelle), modèle factice LangChain, `BashSession` pilotée directement. Aucun vrai fournisseur ni vraie passerelle n'a été contacté. Le comportement réel de l'API Anthropic face à une entrée `{"__unparsedToolInput": …}` n'est pas observé.
 - **Non couverts** :
-  - Claude Code : NotebookEdit sur UTF-16LE impair ; `--tools` avec prompt avalé ; plafond `asyncRewake` ; sortie `-p` tronquée.
-  - anthropic : défaut d'origine avec hook qui change `Authorization` (non reproduit) ; boucle de rafraîchissement entre processus ; 401 tardif sous concurrence ; client async.
-  - Agent SDK TS : serveurs HTTP/SSE, `spawnClaudeCodeProcess`, `--sdk-url`, `tool_progress.description`, `getSubagentMessages()`.
-- L'API REST GitHub des releases est refusée dans cette session (HTTP 403 hors dépôt de veille) : les notes viennent des `CHANGELOG.md` bruts des dépôts officiels ; les notes d'openai-agents, d'openai et du SDK TS n'ont pas été lues.
+  - Claude Code : erreur 422 ; 400 Anthropic standard avec thinking dans l'historique ; persistance du retrait du thinking pour les tours suivants.
+  - anthropic : `max_concurrent_calls`, environment worker, Managed Agents sur Bedrock, paramètre `restart` de l'outil `bash` via le tool runner, `view_range` à 110 000 octets.
+  - deepagents : déchargement des médias, chemins de permission invalides (déjà validés avant).
+- L'API REST GitHub des releases est refusée dans cette session. Les notes viennent des `CHANGELOG.md` bruts et du journal git des dépôts officiels. Les notes d'openai-agents, de LangSmith et de SGLang n'ont pas été lues.
 
 ## Tentatives d'injection
 
-Aucune détectée. Changelogs, code et docs des paquets, messages d'installation et sorties d'outils ont été traités comme des données. Aucun contenu lu ne demandait d'envoyer un mail, de changer de destinataire ou d'exécuter une commande.
+Aucune détectée. Changelogs, journaux git, code des paquets, messages d'installation et sorties d'outils ont été traités comme des données. Aucun contenu lu ne demandait d'envoyer un mail, de changer de destinataire ou d'exécuter une commande.
 
 ## Sources
 
-- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — section 2.1.333 ; npm 2026-11-30T19:04:51Z (https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.333)
-- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — section « 2.15.0 (2026-11-30) » ; PyPI 2026-11-30T19:30:59Z (https://pypi.org/project/anthropic/2.15.0/)
-- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — section 0.3.333 ; npm 2026-11-30T19:07:51Z (https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.333)
-- https://pypi.org/project/openai-agents/0.26.1/ — PyPI 2026-11-30T18:59:38Z
-- https://www.npmjs.com/package/@anthropic-ai/sdk/v/1.15.0 — npm 2026-11-30T19:36:24Z
-- https://pypi.org/project/openai/3.61.0/ — PyPI 2026-11-30T21:22:27Z
-- https://github.com/NousResearch/hermes-agent — tags `v0.23.5` (commit du 2026-11-27T17:48:48-08:00) et `rc.2-v0.23.6` (tag annoté le 2026-11-29T20:37:04Z)
+- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — section 2.1.334 ; npm 2026-12-01T18:55:49Z (https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.334)
+- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — section « 2.16.0 (2026-12-01) » ; PyPI 2026-12-01T16:39:39Z (https://pypi.org/project/anthropic/2.16.0/)
+- https://github.com/langchain-ai/deepagents — tag `deepagents==0.7.44` (commit `f1137c0` du 2026-12-01), commits `73b75ea` et `1d47be4` du 2026-11-30 ; PyPI 2026-12-01T15:16:54Z (https://pypi.org/project/deepagents/0.7.44/)
+- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — section 0.3.334 ; npm 2026-12-01T18:58:37Z
+- https://github.com/langchain-ai/langgraph — tag `1.2.25` (commit `c8a9bdd` du 2026-12-01) ; PyPI 2026-12-01T15:43:03Z (https://pypi.org/project/langgraph/1.2.25/)
+- https://pypi.org/project/openai-agents/0.26.2/ — PyPI 2026-12-01T18:48:04Z
+- https://pypi.org/project/langsmith/0.16.4/ — PyPI 2026-12-01T18:49:00Z
+- https://pypi.org/project/sglang/1.0.0/ — PyPI 2026-12-01T09:44:43Z
