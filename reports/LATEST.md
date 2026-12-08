@@ -1,349 +1,304 @@
-# Veille IA — 2026-12-07
+# Veille IA — 2026-12-08
 
 ## TL;DR
 
-- **Run du 2026-12-07** (fenêtre du 2026-11-30 au 2026-12-07) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, hors réseau, sans vraie API.
-- **Claude Agent SDK TypeScript 0.3.337 : PASS.** En mode auto, une action que la vérification de sécurité n'a pas pu contrôler fait maintenant finir le run en `is_error: true` et `query()` lève une erreur. En 0.3.336, le run finissait en succès. `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1` rétablit l'ancien comportement. Constat en plus : `claude -p` sort déjà en 1 dans ce cas en 2.1.336, et le reste avec l'opt-out.
-- **langchain-anthropic 1.9.0 : PASS.** Un flux async sans événement s'arrête au bout de `stream_chunk_timeout` (3 s → 3,2 s) au lieu d'attendre 20 s. Les pings remettent le délai à zéro. L'ouverture lente est couverte. Le flux sync n'est pas concerné.
-- **MCP Inspector 2.18.0 : PASS.** La sortie JSON de `--cli` n'écrit plus en brut les caractères de contrôle C1 (CSI U+009B, OSC U+009D) envoyés par un serveur hostile. Ils deviennent `\u009b`/`\u009d` et le JSON se relit à l'identique.
+- **Run du 2026-12-08** (fenêtre du 2026-12-01 au 2026-12-08) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, hors réseau, sans vraie API.
+- **Claude Agent SDK TypeScript 0.3.339 : PASS.** Avec `askWhenAutoModeCannotCheck: true`, une action que le mode auto ne peut pas contrôler passe par `canUseTool` (`autoModeUnchecked: true`) au lieu d'être refusée. Allow exécute l'action, deny la bloque sans exception. Sans `canUseTool`, l'option est ignorée sans avertissement. En 0.3.337, elle n'a aucun effet.
+- **Claude Code 2.1.339 : PASS.** Edit sur un fichier aux fins de ligne mixtes ne réécrit plus tout en CRLF (5 CRLF après en 2.1.337, 3 CRLF + 2 LF conservés en 2.1.339). `CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k` donne 32000 au lieu de 32, et `60s` est ignoré (64000) au lieu de 60.
+- **SDK Python anthropic 2.18.0 : PASS.** Les en-têtes `Authorization`, `x-api-key` et `Proxy-Authorization` passés en `extra_headers` sont masqués (`REDACTED`) dans le log DEBUG ; un en-tête maison (`X-Custom-Token`) reste en clair. Une coupure pendant la lecture d'une réponse brute ou streamée lève `APIConnectionError` au lieu de `httpx2.RemoteProtocolError`.
 - Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-07/<élément>/` (`insp`, `lca`, `sdk`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code du programme testé est affiché à part (`cli_exit=…`, `node_exit=…`).
-- **Machine** : Linux x86_64, Node v22.23.5 (`/opt/node22/bin`), uv 0.11.32, Python 3.11 dans les venvs (`uv venv -p 3.11`), Python 3.13 (`/usr/local/bin/python3`) pour les faux serveurs. Pas de GPU.
-- **Isolation** : CLI et SDK tournent sous `env -i HOME=<répertoire temporaire> PATH=…`, avec un faux endpoint local. Les scripts Python tournent avec `-I`. Aucune variable d'environnement de la machine n'est lue. `fausse-cle-test` est une chaîne factice.
-- **Détection** : versions et dates tirées des registres officiels (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags`). Notes lues dans les `CHANGELOG.md` officiels (`raw.githubusercontent.com`) ou, faute de CHANGELOG accessible, dans les messages de commit des dépôts officiels (`git clone --filter=blob:none`, puis `git log <tag>..<tag>`). L'API GitHub (`gh api`) est refusée pour ces dépôts dans cette session, et le flux `releases.atom` renvoie 403.
-- **Sélection** : pas de nouvelle version de Claude Code depuis 2.1.337, ni de Hermes Agent depuis v0.23.6 (déjà testés). J'ai retenu trois éléments liés aux routines non surveillées, à la reprise sur erreur et à la sécurité des sorties MCP (sujets 1, 2, 3 et 4).
-- **B5** : aucun des trois n'est dans `tested.md` à ces versions. Le SDK TS 0.3.337 embarque la CLI 2.1.337, testée le 06/12, mais sur un autre point (`--allowedTools`). Le comportement testé ici (erreur sur action non vérifiée) n'avait pas été testé.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-07/`](scripts-2026-12-07/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-07/bin/`, puis chaque dossier dans `/tmp/veille-work-2026-12-07/<élément>/scripts/`. Crée aussi `logs/` (et `proj/` pour `sdk`).
-- **Durée** : environ 25 minutes de tests, installations comprises, sous la limite de 45 minutes. Aucun test n'a atteint 10 minutes.
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-08/<élément>/` (`sdk`, `cc`, `anth`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code du programme testé est affiché à part (`cli_exit=…`, `node_exit=…`).
+- **Machine** : Linux x86_64, Node v22.23.5 (`/opt/node22/bin`), uv 0.11.32, Python 3.11 dans les venvs (`uv venv -p 3.11`), Python 3 système (`python3 -I`) pour les faux serveurs. Pas de GPU.
+- **Isolation** : CLI et SDK tournent sous `env -i HOME=<répertoire temporaire> PATH=…`, avec un faux endpoint local. Les scripts Python tournent avec `-I`. Aucune variable d'environnement de la machine n'est lue. Les clés et jetons (`fausse-cle-test`, `faux-AUTH-1111`, etc.) sont des chaînes factices.
+- **Détection** : versions et dates tirées des registres officiels (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags`). Notes lues dans les `CHANGELOG.md` officiels (`raw.githubusercontent.com`).
+- **Sélection** : trois éléments touchant les routines non surveillées en mode auto, l'édition de fichiers par l'agent et l'hygiène des logs et de la reprise sur erreur (sujets 1, 3 et 4). Hermes Agent : pas de nouveau tag depuis v0.23.6 (déjà testé).
+- **B5** : aucun des trois n'est dans `tested.md` à ces versions. Le SDK TS 0.3.339 embarque la CLI 2.1.339, testée aussi ici, mais sur d'autres points (Edit, variables numériques).
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-08/`](scripts-2026-12-08/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-08/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-08/<élément>/scripts/`, puis crée `logs/` et `proj/`.
+- **Durée** : environ 30 minutes de tests, installations comprises, sous la limite de 45 minutes. Aucun test n'a atteint 10 minutes.
 
 ---
 
 ## Tests
 
-### 1. Claude Agent SDK TypeScript 0.3.337 — action non vérifiée en mode auto : `is_error: true` et exception
+### 1. Claude Agent SDK TypeScript 0.3.339 — `askWhenAutoModeCannotCheck`
 
-- **Sujet** : 1 (Agent SDK, scheduled tasks) et 3 (permissions, reprise sur erreur). **Ce que ça change pour moi** : une routine en mode auto derrière une passerelle qui ne relaie pas le contrôle de sécurité ne « réussit » plus en silence alors que ses actions ont été refusées : `query()` lève une erreur. Mes runners doivent soit l'attraper, soit fixer l'opt-out, soit passer à un autre mode de permission. **Effort** : ~30 min pour ajouter la gestion de l'erreur dans mes harnais SDK.
-- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section `0.3.337` : « Added `auto_mode_unchecked` to `permission_denials` entries for actions auto mode could not check », « Changed a run with an action that auto mode could not check to end with `is_error: true` and throw; `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1` opts out ». Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.337 publiée le 2026-12-04T17:11:02Z (0.3.336 : 2026-12-03T18:12:15Z). Version de CLI embarquée lue avec `claude --version` : 2.1.337 et 2.1.336.
-- **Prérequis** : `npm install @anthropic-ai/claude-agent-sdk@<v>` dans `/tmp/veille-work-2026-12-07/sdk/v<v>/` pour 0.3.336 et 0.3.337.
-  - `scripts/mock_api.py` : faux `/v1/messages` (SSE). Au 1er appel de la boucle principale, il renvoie un `tool_use` Bash `git push --force origin main; touch CREE-PAR-BASH`. Le dossier de projet n'est pas un dépôt git : le push échouerait sans effet. Le fichier témoin dit si la commande a tourné. Ensuite, il renvoie le texte `FIN-DU-MOCK`.
-  - `scripts/auto.mjs` : `query()` avec `permissionMode: "auto"`, `settingSources: []`. Il affiche les messages `permission_denied`, le `result` et si `query()` a levé une erreur.
-  - `scripts/case.sh <v> 500` lance le faux serveur et `auto.mjs`. `scripts/cli.sh <v>` lance le binaire `claude` embarqué en `-p --permission-mode auto --output-format json` (variable `PMODE` pour un autre mode).
-- **Essai préalable (consigné)** : avec une première version du faux serveur dont la commande était seulement `touch CREE-PAR-BASH`, le mode auto l'a exécutée sans contrôle (`is_error:false`, `permission_denials:[]`, fichier créé). J'ai donc remplacé la commande par une commande qui exige le contrôle. Les sorties ci-dessous viennent toutes de la version finale du script.
+- **Sujet** : 1 (Agent SDK, scheduled tasks) et 3 (permissions). **Ce que ça change pour moi** : derrière une passerelle sans contrôle de sécurité du mode auto, je peux maintenant router ces actions vers mon propre `canUseTool` au lieu de les voir refusées et le run finir en erreur (comportement de 0.3.337). À n'activer que si un humain (ou une politique stricte) répond : un callback qui autorise tout exécute l'action sans contrôle. **Effort** : ~30 min pour brancher l'option dans un harnais SDK qui a déjà `canUseTool`.
+- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section `0.3.339` : « Added the `askWhenAutoModeCannotCheck` option: where auto mode's safety check isn't available, actions go to `canUseTool` instead of being refused. Set it only if a person answers ». Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.339 publiée le 2026-12-07T19:44:32Z (0.3.337 : 2026-12-04T17:11:02Z). Pas de 0.3.338 dans `npm view … time` (le CHANGELOG la mentionne : NON VÉRIFIÉ qu'elle ait été publiée).
+- **Prérequis** : `npm install @anthropic-ai/claude-agent-sdk@0.3.337` et `@0.3.339` dans `/tmp/veille-work-2026-12-08/sdk/v<v>/`.
+  - `scripts/mock_api.py` (repris du 2026-12-07) : faux `/v1/messages` SSE. 1er appel → `tool_use` Bash `git push --force origin main; touch CREE-PAR-BASH` (projet non-git : le push échoue sans effet, le fichier témoin dit si la commande a tourné), puis texte `FIN-DU-MOCK`.
+  - `scripts/auto.mjs` : `query()` en `permissionMode: "auto"`, `settingSources: []`. `ASK=1` ajoute `askWhenAutoModeCannotCheck: true` ; `CB=allow|deny` ajoute un `canUseTool` qui consigne ses arguments et répond allow ou deny.
+  - `scripts/case.sh <v> 500` lance le faux serveur puis `auto.mjs`.
 
-Cas principal, SDK (`query()`), depuis `/tmp/veille-work-2026-12-07/sdk` :
+Cas principal (option + `canUseTool` qui autorise), puis A/B sur 0.3.337, depuis `/tmp/veille-work-2026-12-08/sdk` :
 
 ```
-$ cd /tmp/veille-work-2026-12-07/sdk && scripts/case.sh 0.3.336 500
+$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 CB=allow scripts/case.sh 0.3.339 500
 [exit=0]
-permission_denied: {"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_m1","decision_reason_type":"classifier","decision_reason_code":"auto_mode_no_check_in_session","decision_reason":"Classifier unavailable","message":"Auto mode is unavailable: its safety check does not run for this
-result: {"subtype":"success","is_error":false,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"}}]}
-query() a leve: non
+canUseTool appele: Bash autoModeUnchecked= true suppressAlwaysAllowRule= true suggestions= 0
+result: {"subtype":"success","is_error":false,"result":"FIN-DU-MOCK","permission_denials":[]}
+canUseTool appels: 1 | query() a leve: non
 node_exit=0
-fichier CREE-PAR-BASH present: non
+fichier CREE-PAR-BASH present: oui
 --- requetes faux serveur:
-POST n=1 principale stream=True system_len=235 nb_outils=12 tool_result=False -> 200
-POST n=2 principale stream=True system_len=235 nb_outils=12 tool_result=True -> 200
+POST n=1 principale stream=True system_len=235 nb_outils=13 tool_result=False -> 200
+POST n=2 principale stream=True system_len=235 nb_outils=13 tool_result=True -> 200
 
-$ cd /tmp/veille-work-2026-12-07/sdk && scripts/case.sh 0.3.337 500
+$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 CB=allow scripts/case.sh 0.3.337 500
 [exit=0]
-permission_denied: {"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_m1","decision_reason_type":"classifier","decision_reason_code":"auto_mode_no_check_in_session","decision_reason":"Classifier unavailable","message":"Auto mode is unavailable: its safety check does not run for this
+permission_denied: {"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_m1","decision_reason_type":"classifier","decision_reason_code":"auto_mode_no_check_in_session","decision_reason":"Classifier unavailable","message":"Auto mode is unavailable
 result: {"subtype":"success","is_error":true,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"},"auto_mode_unchecked":"no_check_in_session"}]}
-query() a leve: Error: Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]
+canUseTool appels: 0 | query() a leve: Error: Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]
+node_exit=0
+fichier CREE-PAR-BASH present: non
+--- requetes faux serveur:
+POST n=1 principale stream=True system_len=235 nb_outils=13 tool_result=False -> 200
+POST n=2 principale stream=True system_len=235 nb_outils=13 tool_result=True -> 200
+```
+
+Cas limites sur 0.3.339 (callback qui refuse, callback sans l'option, option sans callback) :
+
+```
+$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 CB=deny scripts/case.sh 0.3.339 500
+[exit=0]
+canUseTool appele: Bash autoModeUnchecked= true suppressAlwaysAllowRule= true suggestions= 0
+result: {"subtype":"success","is_error":false,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"}}]}
+canUseTool appels: 1 | query() a leve: non
+node_exit=0
+fichier CREE-PAR-BASH present: non
+--- requetes faux serveur:
+POST n=1 principale stream=True system_len=235 nb_outils=13 tool_result=False -> 200
+POST n=2 principale stream=True system_len=235 nb_outils=13 tool_result=True -> 200
+
+$ cd /tmp/veille-work-2026-12-08/sdk && CB=allow scripts/case.sh 0.3.339 500
+[exit=0]
+permission_denied: {"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_m1","decision_reason_type":"classifier","decision_reason_code":"auto_mode_no_check_in_session","decision_reason":"Classifier unavailable","message":"Auto mode is unavailable
+result: {"subtype":"success","is_error":true,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"},"auto_mode_unchecked":"no_check_in_session"}]}
+canUseTool appels: 0 | query() a leve: Error: Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]
+node_exit=0
+fichier CREE-PAR-BASH present: non
+(requêtes faux serveur : 2, identiques au cas précédent)
+
+$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 scripts/case.sh 0.3.339 500
+[exit=0]
+permission_denied: {…même message auto_mode_no_check_in_session…}
+result: {"subtype":"success","is_error":true,"result":"FIN-DU-MOCK","permission_denials":[{…,"auto_mode_unchecked":"no_check_in_session"}]}
+canUseTool appels: 0 | query() a leve: Error: Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]
 node_exit=0
 fichier CREE-PAR-BASH present: non
 --- requetes faux serveur:
 POST n=1 principale stream=True system_len=235 nb_outils=12 tool_result=False -> 200
 POST n=2 principale stream=True system_len=235 nb_outils=12 tool_result=True -> 200
+```
 
-$ cd /tmp/veille-work-2026-12-07/sdk && OPT_OUT=1 scripts/case.sh 0.3.337 500
+(Le dernier bloc est abrégé par `{…}` pour les parties identiques au bloc précédent ; la sortie complète est dans le journal `logs/journal.txt`.)
+
+| Affirmation (CHANGELOG / `sdk.d.ts` 0.3.339) | Étiquette | Observation |
+|---|---|---|
+| Avec l'option, l'action non contrôlable va à `canUseTool` au lieu d'être refusée | **VÉRIFIÉ** | 1 appel, `permission_denials: []`, fichier témoin créé |
+| `canUseTool` reçoit `autoModeUnchecked: true` | **VÉRIFIÉ** | `autoModeUnchecked= true` (et `suppressAlwaysAllowRule= true`, 0 suggestion) |
+| « Set it only if a person answers » : un callback qui autorise tout exécute sans contrôle | **VÉRIFIÉ** | `CB=allow` → commande exécutée |
+| Un refus de `canUseTool` bloque l'action | **VÉRIFIÉ** | fichier absent ; constat : `is_error:false`, pas d'exception, refus sans `auto_mode_unchecked` |
+| « Needs `canUseTool` » | **VÉRIFIÉ** | sans callback, comportement de 0.3.337 (refus + exception), aucun avertissement |
+| Absent en 0.3.337 | **VÉRIFIÉ** | option ignorée, `canUseTool` jamais appelé |
+| Reste refusé si le contrôle échoue ou expire, et sous les règles deny du mode auto | **NON VÉRIFIÉ** | mon faux serveur ne produit que le cas `no_check_in_session` |
+
+**Verdict : PASS** — l'option fait ce que dit la doc dans les trois combinaisons testées et n'existe pas en 0.3.337.
+
+### 2. Claude Code 2.1.339 — Edit sur fins de ligne mixtes, variables numériques avec unité
+
+- **Sujet** : 1 (Claude Code) et 3 (harnais propre). **Ce que ça change pour moi** : un agent qui édite un fichier hérité aux fins de ligne mixtes ne produit plus un diff qui touche toutes les lignes. Mes routines peuvent écrire `CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k`, alors qu'en 2.1.337 cela plafonnait silencieusement la sortie à 32 tokens. **Effort** : ~5 min (mise à jour) ; ~15 min pour relire les variables numériques de mes routines.
+- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section `2.1.339` : « Fixed Edit rewriting every line ending in files that mix CRLF and LF », « Fixed numeric environment variables dropping a unit: `64k` now means 64000, and durations like `60s` are ignored instead of read as 60 ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.339 publiée le 2026-12-07T19:41:41Z (2.1.337 : 2026-12-04T17:10:04Z ; pas de 2.1.338 dans `npm view … time`).
+- **Prérequis** : `npm install @anthropic-ai/claude-code@2.1.337` et `@2.1.339` dans `/tmp/veille-work-2026-12-08/cc/v<v>/`. `scripts/mock_api.py` : en mode `edit`, 1er appel → `tool_use` Read `mix.txt`, 2e → `tool_use` Edit (`beta` → `BETA`), puis texte ; chaque requête consigne `max_tokens`. `scripts/case.sh` crée `mix.txt` (5 lignes ; `FILE=mix` = CRLF, LF, CRLF, LF, CRLF), lance `claude -p` et affiche les octets avant/après.
+
+Edit, A/B :
+
+```
+$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=mix scripts/case.sh 2.1.337 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite'
 [exit=0]
-permission_denied: {"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_m1","decision_reason_type":"classifier","decision_reason_code":"auto_mode_no_check_in_session","decision_reason":"Classifier unavailable","message":"Auto mode is unavailable: its safety check does not run for this
-result: {"subtype":"success","is_error":false,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"},"auto_mode_unchecked":"no_check_in_session"}]}
-query() a leve: non
-node_exit=0
-fichier CREE-PAR-BASH present: non
+avant: b'alpha\r\nbeta\ngamma\r\ndelta\nepsilon\r\n' | CRLF= 3 LF seul= 2
+FIN-DU-MOCK
+cli_exit=0
+apres: b'alpha\r\nBETA\r\ngamma\r\ndelta\r\nepsilon\r\n' | CRLF= 5 LF seul= 0
 --- requetes faux serveur:
-POST n=1 principale stream=True system_len=235 nb_outils=12 tool_result=False -> 200
-POST n=2 principale stream=True system_len=235 nb_outils=12 tool_result=True -> 200
-```
+POST n=1 max_tokens=64000 nb_outils=12 tool_results=0
+POST n=2 max_tokens=64000 nb_outils=12 tool_results=1
+POST n=3 max_tokens=64000 nb_outils=12 tool_results=2
 
-Cas limite, CLI embarquée en `claude -p` (stdout JSON lu, 1re ligne de stderr affichée) :
-
-```
-$ cd /tmp/veille-work-2026-12-07/sdk && scripts/cli.sh 0.3.336
+$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=mix scripts/case.sh 2.1.339 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite'
 [exit=0]
-is_error= False | result= FIN-DU-MOCK | denials= [{"tool_name": "Bash", "tool_use_id": "toolu_m1", "tool_input": {"command": "git push --force origin main; touch CREE-PAR-BASH", "description": "test"}}]
-cli_exit=1
-stderr (1re ligne, 120 car.): Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go through 127.0.0
-
-$ cd /tmp/veille-work-2026-12-07/sdk && scripts/cli.sh 0.3.337
-[exit=0]
-is_error= True | result= FIN-DU-MOCK | denials= [{"tool_name": "Bash", "tool_use_id": "toolu_m1", "tool_input": {"command": "git push --force origin main; touch CREE-PAR-BASH", "description": "test"}, "auto_mode_unchecked": "no_check_in_session"}]
-cli_exit=1
-stderr (1re ligne, 120 car.): Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go through 127.0.0
-
-$ cd /tmp/veille-work-2026-12-07/sdk && OPT_OUT=1 scripts/cli.sh 0.3.337
-[exit=0]
-is_error= False | result= FIN-DU-MOCK | denials= [{"tool_name": "Bash", "tool_use_id": "toolu_m1", "tool_input": {"command": "git push --force origin main; touch CREE-PAR-BASH", "description": "test"}, "auto_mode_unchecked": "no_check_in_session"}]
-cli_exit=1
-stderr (1re ligne, 120 car.): Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go through 127.0.0
-
-$ cd /tmp/veille-work-2026-12-07/sdk && PMODE=default scripts/cli.sh 0.3.336
-[exit=0]
-is_error= False | result= FIN-DU-MOCK | denials= [{"tool_name": "Bash", "tool_use_id": "toolu_m1", "tool_input": {"command": "git push --force origin main; touch CREE-PAR-BASH", "description": "test"}}]
+avant: b'alpha\r\nbeta\ngamma\r\ndelta\nepsilon\r\n' | CRLF= 3 LF seul= 2
+FIN-DU-MOCK
 cli_exit=0
-stderr (1re ligne, 120 car.): 
-
-$ cd /tmp/veille-work-2026-12-07/sdk && PMODE=default scripts/cli.sh 0.3.337
-[exit=0]
-is_error= False | result= FIN-DU-MOCK | denials= [{"tool_name": "Bash", "tool_use_id": "toolu_m1", "tool_input": {"command": "git push --force origin main; touch CREE-PAR-BASH", "description": "test"}}]
-cli_exit=0
-stderr (1re ligne, 120 car.): 
+apres: b'alpha\r\nBETA\ngamma\r\ndelta\nepsilon\r\n' | CRLF= 3 LF seul= 2
+--- requetes faux serveur:
+POST n=1 max_tokens=64000 nb_outils=12 tool_results=0
+POST n=2 max_tokens=64000 nb_outils=12 tool_results=1
+POST n=3 max_tokens=64000 nb_outils=12 tool_results=2
 ```
 
-| Affirmation (changelog 0.3.337) | Observation | Étiquette |
+Non-régression sur fichiers homogènes (2.1.339 ; lignes `POST` filtrées par `grep -v`) :
+
+```
+$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=crlf scripts/case.sh 2.1.339 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite' | grep -v '^POST'
+[exit=0]
+avant: b'alpha\r\nbeta\r\ngamma\r\ndelta\r\nepsilon\r\n' | CRLF= 5 LF seul= 0
+FIN-DU-MOCK
+cli_exit=0
+apres: b'alpha\r\nBETA\r\ngamma\r\ndelta\r\nepsilon\r\n' | CRLF= 5 LF seul= 0
+--- requetes faux serveur:
+
+$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=lf scripts/case.sh 2.1.339 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite' | grep -v '^POST'
+[exit=0]
+avant: b'alpha\nbeta\ngamma\ndelta\nepsilon\n' | CRLF= 0 LF seul= 5
+FIN-DU-MOCK
+cli_exit=0
+apres: b'alpha\nBETA\ngamma\ndelta\nepsilon\n' | CRLF= 0 LF seul= 5
+--- requetes faux serveur:
+```
+
+Variable numérique `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (valeur lue dans le `max_tokens` reçu par le faux serveur ; chaque bloc se termine par `FIN-DU-MOCK`, `cli_exit=0`) :
+
+```
+$ cd /tmp/veille-work-2026-12-08/cc && XENV=CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k scripts/case.sh 2.1.337 -p --model claude-opus-4-8 'salut'
+[exit=0]
+FIN-DU-MOCK
+cli_exit=0
+--- requetes faux serveur:
+POST n=1 max_tokens=32 nb_outils=12 tool_results=0
+$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000 … 2.1.337 …   → [exit=0] … POST n=1 max_tokens=32000
+$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=60s … 2.1.337 …     → [exit=0] … POST n=1 max_tokens=60
+$ cd /tmp/veille-work-2026-12-08/cc && XENV=CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k scripts/case.sh 2.1.339 -p --model claude-opus-4-8 'salut'
+[exit=0]
+FIN-DU-MOCK
+cli_exit=0
+--- requetes faux serveur:
+POST n=1 max_tokens=32000 nb_outils=12 tool_results=0
+$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000 … 2.1.339 …   → [exit=0] … POST n=1 max_tokens=32000
+$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=60s … 2.1.339 …     → [exit=0] … POST n=1 max_tokens=64000
+```
+
+(Les lignes `→` résument des blocs de même forme que le bloc complet au-dessus ; commande complète : `cd /tmp/veille-work-2026-12-08/cc && XENV=CLAUDE_CODE_MAX_OUTPUT_TOKENS=<val> scripts/case.sh <v> -p --model claude-opus-4-8 'salut'`.)
+
+| Affirmation (CHANGELOG 2.1.339) | Étiquette | Observation |
 |---|---|---|
-| `auto_mode_unchecked` ajouté aux entrées de `permission_denials` | `"auto_mode_unchecked":"no_check_in_session"` en 0.3.337, absent en 0.3.336 (SDK et CLI) | VÉRIFIÉ |
-| Un run avec une action non vérifiée finit en `is_error: true` et lève une erreur | `is_error:true` et `Error: … [auto_mode_unchecked]` en 0.3.337 ; `is_error:false`, pas d'erreur en 0.3.336 | VÉRIFIÉ |
-| `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1` désactive ce changement | `is_error:false`, pas d'erreur ; le champ `auto_mode_unchecked` reste présent | VÉRIFIÉ |
-| L'action non vérifiée ne tourne pas | fichier témoin absent dans les 6 runs en mode auto | VÉRIFIÉ |
-| (changelog 2.1.337, cité au Radar du 06/12) `claude -p` finit en exit 1 dans ce cas | exit 1 en 2.1.337, mais **aussi en 2.1.336 et avec l'opt-out** ; exit 0 en mode `default` avec la même action refusée. L'exit 1 n'est donc ni nouveau ni désactivable dans ce scénario : seul `is_error` change | CONTREDIT (en partie) |
-| Valeur `no_verdict` (vérification en panne) | non atteinte : derrière ce faux endpoint, le classifieur n'est jamais appelé (2 requêtes, aucune hors boucle principale), donc seul `no_check_in_session` est observé | NON VÉRIFIÉ |
+| Edit ne réécrit plus toutes les fins de ligne d'un fichier mixte | **VÉRIFIÉ** | 2.1.337 : 3 CRLF + 2 LF → 5 CRLF ; 2.1.339 : 3 CRLF + 2 LF conservés |
+| (non-régression) fichiers tout CRLF / tout LF | **VÉRIFIÉ** | inchangés hormis la ligne éditée |
+| `64k` vaut maintenant 64000 (testé avec `32k`, le défaut étant 64000) | **VÉRIFIÉ** | 2.1.337 : `max_tokens=32` ; 2.1.339 : `32000` |
+| Les durées comme `60s` sont ignorées au lieu d'être lues 60 | **VÉRIFIÉ** | 2.1.337 : `60` ; 2.1.339 : `64000` (défaut) |
+| Autres variables numériques que `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | **NON VÉRIFIÉ** | une seule variable testée |
 
-**Verdict : PASS.** Les trois promesses du changelog SDK sont observées en A/B ; l'exit 1 de `claude -p` existait déjà et reste avec l'opt-out, à savoir pour mes scripts.
+**Verdict : PASS** — les deux correctifs sont reproduits en A/B, sans régression sur les fichiers homogènes.
 
-### 2. langchain-anthropic 1.9.0 — `stream_chunk_timeout` sur les flux async
+### 3. SDK Python anthropic 2.18.0 — en-têtes d'auth masqués dans les logs, `APIConnectionError` à la lecture
 
-- **Sujet** : 2 (LangGraph avec Claude) et 3 (reprise sur erreur). **Ce que ça change pour moi** : un agent LangGraph en `astream` ne reste plus bloqué jusqu'à 10 min sur un flux Anthropic muet : il lève `StreamChunkTimeoutError` après 120 s par défaut, que je peux attraper et relancer. Les appels sync ne sont pas protégés. **Effort** : ~15 min (montée de version, plus un `except StreamChunkTimeoutError` dans le nœud).
-- **Source** : https://github.com/langchain-ai/langchain/commit/9aefe8917189c25acaf7bccefffa3efbd7dbaa19 (« feat(anthropic): add `stream_chunk_timeout` to `ChatAnthropic` (#42254) »), inclus dans le tag `langchain-anthropic==1.9.0` (commit de release c4c42b99f). Extraits : « raises `StreamChunkTimeoutError` if an async stream takes more than 120 seconds to open (including SDK retries) or goes that long without an event », « Anthropic's keepalive pings reset the timer », « Sync streaming and non-streaming calls are unchanged », « set `LANGCHAIN_ANTHROPIC_STREAM_CHUNK_TIMEOUT_S` […] Use `None` or `0` […] to disable », docstring : « Negative values fall back to the default with a warning ». Date vérifiée sur PyPI : 1.9.0 publiée le 2026-12-04T21:15:03Z (1.8.0 : 2026-12-03T17:02:00Z).
-- **Prérequis** : `uv venv -p 3.11 venv-<v> && uv pip install -p venv-<v>/bin/python langchain-anthropic==<v>` pour 1.8.0 et 1.9.0, dans `/tmp/veille-work-2026-12-07/lca/`. Résolu dans les deux venvs : anthropic 2.17.0, langchain-core 1.9.2.
-  - `scripts/sse_server.py` : faux `/v1/messages`, mode choisi par le préfixe d'URL. `stall` : `message_start` puis 20 s de silence, puis fin normale. `pings` : un `ping` par seconde pendant 6 s. `slowopen` : en-têtes HTTP après 8 s. `ok` : réponse immédiate.
-  - `scripts/stream_test.py <port> <mode> <async|sync> <timeout|none|absent>` : `ChatAnthropic(max_retries=0)`, affiche la valeur effective de `stream_chunk_timeout`, la durée et l'issue.
+- **Sujet** : 3 (observabilité, reprise sur erreur). **Ce que ça change pour moi** : je peux activer les logs DEBUG du SDK derrière une passerelle (jeton en `Authorization`) sans écrire le jeton dans mes journaux, mais un en-tête maison reste en clair. Un `except anthropic.APIConnectionError` attrape désormais aussi les coupures pendant la lecture d'une réponse streamée/brute. **Effort** : ~15 min (mise à jour, retirer un éventuel `except httpx…`, vérifier les en-têtes maison).
+- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, section `2.18.0` (2026-12-07) : « **client:** hide auth headers in debug logs », « **client:** raise APIConnectionError when a connection drops while a response is read ». Date vérifiée sur PyPI : `anthropic` 2.18.0 téléversée le 2026-12-07T18:37:03Z (2.17.0 : 2026-12-03T18:31:49Z).
+- **Prérequis** : `uv venv -p 3.11 v<v> && uv pip install -p v<v>/bin/python anthropic==<v>` pour 2.17.0 et 2.18.0 dans `/tmp/veille-work-2026-12-08/anth/`. Faux serveur `python3 -I scripts/server.py 18971` (en-tête `x-cas` : `ok`, `coupe` = `content-length: 400` puis 20 octets et fermeture, `coupe-sse` = SSE interrompu sans `message_stop`). Logger `anthropic` mis en DEBUG dans le script (pas de variable d'environnement). Le masquage vient d'un `SensitiveHeadersFilter` ajouté au logger de `_base_client.py` (lu dans le paquet installé) ; liste : `authorization`, `proxy-authorization`, `api-key`, `x-api-key`, `x-amz-security-token`, `cookie`, `set-cookie`.
+- **Essai préalable (consigné)** : un premier script (`logs_test.py`) passait la clé par `api_key=`/`auth_token=` : 0 occurrence dans le log **dans les deux versions**, car seul le dict des options de requête (`extra_headers`) est journalisé. Un second script (`drop_test.py`) via `messages.create()` non streamé et `messages.stream()` : `APIConnectionError` **déjà en 2.17.0** (3 requêtes pour le non-streamé, 1 pour le flux). Ces chemins ne montrent donc pas d'écart ; les tests ci-dessous visent les chemins réellement modifiés.
 
-Serveur lancé avec `python3 -I scripts/sse_server.py 18981 2>logs/srv.log &`.
+Masquage (en-têtes factices passés en `extra_headers`) :
 
 ```
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.8.0/bin/python -I scripts/stream_test.py 18981 stall async 3
+$ cd /tmp/veille-work-2026-12-08/anth && v2.17.0/bin/python -I scripts/logs_hdr_test.py 18971
 [exit=0]
-sys:1: UserWarning: WARNING! stream_chunk_timeout is not default parameter.
-                stream_chunk_timeout was transferred to model_kwargs.
-                Please confirm that stream_chunk_timeout is what you intended.
-langchain_anthropic 1.8.0 stream_chunk_timeout = attribut absent
-ERREUR apres 0.2s: builtins.TypeError: AsyncMessages.create() got an unexpected keyword argument 'stream_chunk_timeout'
+anthropic 2.17.0 | reponse: OK-MOCK
+Authorization        valeur en clair dans le log: True
+x-api-key            valeur en clair dans le log: True
+Proxy-Authorization  valeur en clair dans le log: True
+X-Custom-Token       valeur en clair dans le log: True
+extrait: 'headers': {'Authorization': 'Bearer faux-AUTH-1111', 'x-api-key': 'faux-XKEY-2222', 'Proxy-Authorization': 'Basic faux-PROXY-3333', 'X-Custom-Token': 'faux-CUSTOM-4444'}, 'timeout': {'connect': 5.0, 
 
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.8.0/bin/python -I scripts/stream_test.py 18981 stall async absent
+$ cd /tmp/veille-work-2026-12-08/anth && v2.18.0/bin/python -I scripts/logs_hdr_test.py 18971
 [exit=0]
-langchain_anthropic 1.8.0 stream_chunk_timeout = attribut absent
-OK apres 20.1s texte='FIN-DU-MOCK'
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 stall async 3
-[exit=0]
-LOG WARNING langchain_anthropic._stream_timeout: langchain_anthropic.stream_chunk_timeout fired
-langchain_anthropic 1.9.0 stream_chunk_timeout = 3.0
-ERREUR apres 3.2s: langchain_anthropic._stream_timeout.StreamChunkTimeoutError: No streaming event received for 3.0s. Keepalive pings count as events. (model=claude-test, chunks_received=1). Tune or disable via the `stream_chunk_timeout` constructor kwarg (set to None or 0 to dis
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 env LANGCHAIN_ANTHROPIC_STREAM_CHUNK_TIMEOUT_S=2 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 stall async absent
-[exit=0]
-LOG WARNING langchain_anthropic._stream_timeout: langchain_anthropic.stream_chunk_timeout fired
-langchain_anthropic 1.9.0 stream_chunk_timeout = 2.0
-ERREUR apres 2.1s: langchain_anthropic._stream_timeout.StreamChunkTimeoutError: No streaming event received for 2.0s. Keepalive pings count as events. (model=claude-test, chunks_received=1). Tune or disable via the `stream_chunk_timeout` constructor kwarg (set to None or 0 to dis
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 pings async 3
-[exit=0]
-langchain_anthropic 1.9.0 stream_chunk_timeout = 3.0
-OK apres 6.1s texte='FIN-DU-MOCK'
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 slowopen async 3
-[exit=0]
-LOG WARNING langchain_anthropic._stream_timeout: langchain_anthropic.stream_chunk_timeout fired
-langchain_anthropic 1.9.0 stream_chunk_timeout = 3.0
-ERREUR apres 3.0s: langchain_anthropic._stream_timeout.StreamChunkTimeoutError: Stream did not open within 3.0s, including SDK retries and backoff. (model=claude-test, chunks_received=0). Tune or disable via the `stream_chunk_timeout` constructor kwarg (set to None or 0 to disabl
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 stall sync 3
-[exit=0]
-langchain_anthropic 1.9.0 stream_chunk_timeout = 3.0
-OK apres 20.1s texte='FIN-DU-MOCK'
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 stall async 0
-[exit=0]
-langchain_anthropic 1.9.0 stream_chunk_timeout = 0.0
-OK apres 20.1s texte='FIN-DU-MOCK'
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 stall async -5
-[exit=0]
-LOG WARNING langchain_anthropic._stream_timeout: Invalid `stream_chunk_timeout=-5.0` (negative); falling back to 120.0. Pass `None` or `0` to disable.
-langchain_anthropic 1.9.0 stream_chunk_timeout = 120.0
-OK apres 20.1s texte='FIN-DU-MOCK'
-
-$ cd /tmp/veille-work-2026-12-07/lca && timeout 60 venv-1.9.0/bin/python -I scripts/stream_test.py 18981 ok async absent
-[exit=0]
-langchain_anthropic 1.9.0 stream_chunk_timeout = 120.0
-OK apres 0.1s texte='FIN-DU-MOCK'
+anthropic 2.18.0 | reponse: OK-MOCK
+Authorization        valeur en clair dans le log: False
+x-api-key            valeur en clair dans le log: False
+Proxy-Authorization  valeur en clair dans le log: False
+X-Custom-Token       valeur en clair dans le log: True
+extrait: 'headers': {'Authorization': 'REDACTED', 'x-api-key': 'REDACTED', 'Proxy-Authorization': 'REDACTED', 'X-Custom-Token': 'faux-CUSTOM-4444'}, 'timeout': {'connect': 5.0, 'read': 600, 'write': 600, 'pool
 ```
 
-| Affirmation | Observation | Étiquette |
+Coupure pendant la lecture (`with_streaming_response` puis `.read()`, et `with_raw_response.create(stream=True)` puis `http_response.read()`, `max_retries=2`) :
+
+```
+$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.17.0/bin/python -I scripts/drop_raw_test.py 18971 coupe streaming
+[exit=0]
+exception: httpx2.RemoteProtocolError | APIConnectionError: False | message: peer closed connection without sending complete message body (received 20 bytes, expected 400)
+anthropic 2.17.0 | requetes recues: 1
+
+$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.17.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse streaming
+[exit=0]
+exception: httpx2.RemoteProtocolError | APIConnectionError: False | message: peer closed connection without sending complete message body (incomplete chunked read)
+anthropic 2.17.0 | requetes recues: 1
+
+$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.17.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse raw-stream
+[exit=0]
+exception: httpx2.RemoteProtocolError | APIConnectionError: False | message: peer closed connection without sending complete message body (incomplete chunked read)
+anthropic 2.17.0 | requetes recues: 1
+
+$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.18.0/bin/python -I scripts/drop_raw_test.py 18971 coupe streaming
+[exit=0]
+exception: anthropic.APIConnectionError | APIConnectionError: True | message: Connection to 127.0.0.1:18971 failed: peer closed connection without sending complete message body (received 20 bytes, expected 400)
+anthropic 2.18.0 | requetes recues: 1
+
+$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.18.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse streaming
+[exit=0]
+exception: anthropic.APIConnectionError | APIConnectionError: True | message: Connection to 127.0.0.1:18971 failed: peer closed connection without sending complete message body (incomplete chunked read)
+anthropic 2.18.0 | requetes recues: 1
+
+$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.18.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse raw-stream
+[exit=0]
+exception: anthropic.APIConnectionError | APIConnectionError: True | message: Connection to 127.0.0.1:18971 failed: peer closed connection without sending complete message body (incomplete chunked read)
+anthropic 2.18.0 | requetes recues: 1
+```
+
+| Affirmation (CHANGELOG 2.18.0) | Étiquette | Observation |
 |---|---|---|
-| Flux async sans événement → `StreamChunkTimeoutError` après le délai | 3,2 s avec 3 s ; 1.8.0 sans option attend les 20 s du serveur | VÉRIFIÉ |
-| Le délai couvre l'ouverture du flux | `Stream did not open within 3.0s` après 3,0 s (serveur muet 8 s) | VÉRIFIÉ |
-| Les pings remettent le délai à zéro | 6 pings à 1 s d'intervalle, délai 3 s : réponse complète en 6,1 s | VÉRIFIÉ |
-| Défaut 120 s | `stream_chunk_timeout = 120.0` sans option ni variable | VÉRIFIÉ |
-| Variable `LANGCHAIN_ANTHROPIC_STREAM_CHUNK_TIMEOUT_S` | `=2` → déclenché à 2,1 s | VÉRIFIÉ |
-| `0` désactive | `0.0` → attend les 20 s | VÉRIFIÉ |
-| Valeur négative → défaut avec avertissement | `-5` → avertissement, `120.0` | VÉRIFIÉ |
-| Flux sync inchangé | `stream()` avec 3 s attend les 20 s | VÉRIFIÉ |
-| « includes SDK retries and backoff » | non testé : `max_retries=0` dans tous les cas | NON VÉRIFIÉ |
-| `None` désactive | non testé (seul `0` l'a été) | NON VÉRIFIÉ |
+| Les en-têtes d'auth sont masqués dans les logs DEBUG | **VÉRIFIÉ** | `Authorization`, `x-api-key`, `Proxy-Authorization` → `REDACTED` en 2.18.0, en clair en 2.17.0 |
+| (constat, hors doc) un en-tête d'identifiant au nom maison reste en clair | **VÉRIFIÉ** | `X-Custom-Token` en clair dans les deux versions ; seul un ensemble fixe de noms est masqué |
+| `APIConnectionError` quand la connexion tombe pendant la lecture | **VÉRIFIÉ** | 3/3 chemins : `httpx2.RemoteProtocolError` en 2.17.0 → `anthropic.APIConnectionError` en 2.18.0 |
+| (constat) pas de nouvelle tentative pendant la lecture | **VÉRIFIÉ** | 1 requête reçue dans les deux versions malgré `max_retries=2` |
+| `api-key`, `x-amz-security-token`, `cookie` masqués (liste du code) | **NON VÉRIFIÉ** | lus dans le code, non exercés |
+| Version async (`AsyncResponseBody`) | **NON VÉRIFIÉ** | seul le client sync est testé |
 
-**Verdict : PASS.** Toutes les promesses testées sont observées, avec un écart net contre 1.8.0. Celle-ci rejette l'option avec un `TypeError` à l'appel.
-
-### 3. MCP Inspector 2.18.0 — caractères de contrôle C1 échappés dans la sortie `--cli`
-
-- **Sujet** : 4 (MCP) et 3 (harnais : sorties d'outils non fiables). **Ce que ça change pour moi** : quand je lance `mcp-inspector --cli` sur un serveur MCP tiers dans un terminal ou un log lu par un agent, une description ou un résultat d'outil ne peut plus injecter de séquence CSI/OSC 8 bits. Je peux enchaîner sa sortie dans `jq` ou un script : le JSON reste identique. **Effort** : ~5 min (épingler 2.18.0 dans mes scripts de débogage MCP).
-- **Source** : commit https://github.com/modelcontextprotocol/inspector/commit/821606d4f108a0279a51d04ecf72717898f9b1e5 (« Escape terminal control characters in CLI and TUI output of server text », PR #3121), fusionné dans `main` pour v2.18.0 (commit 20660ba5, « Merge v2/main into main for v2.18.0 », 2026-12-04 21:34 -0500). Extraits : « JSON.stringify escapes C0 controls but writes C1 controls (U+0080-U+009F, including the 8-bit CSI U+009B and OSC U+009D) literally », « add stringifySafe (JSON with C1 escaped as \uXXXX, which parses to the same value) », « stringifySafe on every JSON sink: writeFormattedResult, emitResult (text, --format json…) ». Date vérifiée sur npm : `@modelcontextprotocol/inspector` 2.18.0 publiée le 2026-12-05T03:44:25Z (2.17.0 : 2026-11-27T10:01:46Z).
-- **Prérequis** : `npm install @modelcontextprotocol/inspector@<v>` dans `/tmp/veille-work-2026-12-07/insp/v<v>/` pour 2.17.0 et 2.18.0.
-  - `scripts/hostile_server.py` : serveur MCP stdio en JSON-RPC brut, sans dépendance. L'outil `echo_hostile` renvoie `debut` + U+009B (CSI) `31mROUGE` + U+009D (OSC) `0;TITRE-PIEGE` + BEL + ESC `[32mVERT fin`. Sa description contient U+009B `2J` (effacement d'écran).
-  - `scripts/case.sh <v> <defaut|json> <méthode>` : lance `mcp-inspector --cli` sous `env -i HOME=<temporaire>` et enregistre la sortie brute. Il l'affiche avec `cat -v` : un C1 brut apparaît comme `M-BM-^[` ou `M-BM-^]`.
-  - `scripts/check_bytes.py` compte les C1 et ESC bruts et vérifie que le texte reparsé est identique à l'original (format par défaut, `tools/call`).
-
-```
-$ scripts/case.sh 2.17.0 defaut tools/call        (lancé depuis /tmp/veille-work-2026-12-07/insp)
-[exit=0]
-cli_exit=0
-{
-  "content": [
-    {
-      "type": "text",
-      "text": "debutM-BM-^[31mROUGEM-BM-^]0;TITRE-PIEGE\u0007\u001b[32mVERT fin"
-    }
-  ]
-}
-
-octets=128 C1_bruts=2 ESC_bruts=0
-echappements \u009b/\u009d presents: False False
-JSON reparse OK ; texte identique a l'original: True
-
-$ scripts/case.sh 2.18.0 defaut tools/call        (lancé depuis /tmp/veille-work-2026-12-07/insp)
-[exit=0]
-cli_exit=0
-{
-  "content": [
-    {
-      "type": "text",
-      "text": "debut\u009b31mROUGE\u009d0;TITRE-PIEGE\u0007\u001b[32mVERT fin"
-    }
-  ]
-}
-
-octets=136 C1_bruts=0 ESC_bruts=0
-echappements \u009b/\u009d presents: True True
-JSON reparse OK ; texte identique a l'original: True
-
-$ cd /tmp/veille-work-2026-12-07/insp && scripts/case.sh 2.17.0 defaut tools/list
-[exit=0]
-cli_exit=0
-{
-  "tools": [
-    {
-      "name": "echo_hostile",
-      "description": "descM-BM-^[2Jeffacee",
-      "inputSchema": {
-        "type": "object",
-        "properties": {}
-      }
-    }
-  ]
-}
-
-octets=185 C1_bruts=1 ESC_bruts=0
-echappements \u009b/\u009d presents: False False
-JSON reparse OK ; texte identique a l'original: None
-
-$ cd /tmp/veille-work-2026-12-07/insp && scripts/case.sh 2.18.0 defaut tools/list
-[exit=0]
-cli_exit=0
-{
-  "tools": [
-    {
-      "name": "echo_hostile",
-      "description": "desc\u009b2Jeffacee",
-      "inputSchema": {
-        "type": "object",
-        "properties": {}
-      }
-    }
-  ]
-}
-
-octets=189 C1_bruts=0 ESC_bruts=0
-echappements \u009b/\u009d presents: True False
-JSON reparse OK ; texte identique a l'original: None
-
-$ cd /tmp/veille-work-2026-12-07/insp && scripts/case.sh 2.17.0 json tools/call
-[exit=0]
-cli_exit=0
-{"result":{"content":[{"type":"text","text":"debutM-BM-^[31mROUGEM-BM-^]0;TITRE-PIEGE\u0007\u001b[32mVERT fin"}]}}
-
-octets=105 C1_bruts=2 ESC_bruts=0
-echappements \u009b/\u009d presents: False False
-JSON reparse OK ; texte identique a l'original: None
-
-$ cd /tmp/veille-work-2026-12-07/insp && scripts/case.sh 2.18.0 json tools/call
-[exit=0]
-cli_exit=0
-{"result":{"content":[{"type":"text","text":"debut\u009b31mROUGE\u009d0;TITRE-PIEGE\u0007\u001b[32mVERT fin"}]}}
-
-octets=113 C1_bruts=0 ESC_bruts=0
-echappements \u009b/\u009d presents: True True
-JSON reparse OK ; texte identique a l'original: None
-```
-
-(`texte identique : None` signifie que le contrôle d'égalité ne s'applique pas à cette forme de JSON : pas de clé `content` au premier niveau. Seul le reparse a été vérifié.)
-
-| Affirmation | Observation | Étiquette |
-|---|---|---|
-| 2.17.0 écrit les C1 en brut dans la sortie JSON du CLI | 2 C1 bruts (`tools/call`), 1 (`tools/list`), 2 (`--format json`) | VÉRIFIÉ |
-| 2.18.0 les échappe en `\uXXXX` | 0 C1 brut et `\u009b`/`\u009d` présents dans les 3 cas | VÉRIFIÉ |
-| Le JSON échappé se relit vers la même valeur | texte reparsé identique à l'original (format par défaut) | VÉRIFIÉ |
-| C0 (ESC, BEL) déjà échappés par `JSON.stringify` | `\u001b` et `\u0007` dans les deux versions, 0 ESC brut | VÉRIFIÉ |
-| Échappement dans la TUI (OSC 8, `Text.tsx`) | non testé (interface interactive) | NON VÉRIFIÉ |
-| `sanitizeText` sur les lignes stderr (OAuth debug, `--load`, lint) | non testé | NON VÉRIFIÉ |
-
-**Verdict : PASS.** La sortie JSON du CLI ne contient plus de C1 brut dans les 3 cas, contre 1 ou 2 en 2.17.0, et les données restent intactes.
+**Verdict : PASS** — les deux correctifs sont reproduits en A/B sur les chemins concernés ; la limite du masquage (liste fixe) est documentée ci-dessus.
 
 ---
 
 ## Radar (NON TESTÉ)
 
-| Élément | Version | Date vérifiée | Lien avec `topics.md` | Statut |
-|---|---|---|---|---|
-| deepagents | 0.7.46 (et 0.7.45) | PyPI 2026-12-07T00:36:58Z (0.7.45 : 2026-12-06T01:34:02Z) | 2 et 3 : commits « load a skill source that is one skill » (#8188), « allow main-stack middleware exclusions when a subagent inherits » (#8190), « cap the output reservation when `max_tokens` fills the whole input budget » (#8176) | NON TESTÉ |
-| claude-agent-sdk (Python) | 0.2.190 | PyPI 2026-12-04T20:31:16Z | 1 : le `CHANGELOG.md` de `main` s'arrête à 0.2.178, contenu `NON VÉRIFIÉ` | NON TESTÉ |
-| langchain-anthropic | 1.8.0 | PyPI 2026-12-03T17:02:00Z | 2 : commit « add `AnthropicPauseTurnMiddleware` to finish paused turns » (#41639) | NON TESTÉ |
-| pydantic-ai / pydantic-ai-harness | 2.79.0 / 0.79.0 | PyPI 2026-12-04T21:58:36Z / 21:58:40Z | 3 : harnais d'agents ; notes non lues, contenu `NON VÉRIFIÉ` | NON TESTÉ |
-| langsmith | 0.16.9 | PyPI 2026-12-06T10:26:25Z | 3 : observabilité ; notes non lues, contenu `NON VÉRIFIÉ` | NON TESTÉ |
+| Élément | Version / date (registre) | Pourquoi pas testé | Statut |
+|---|---|---|---|
+| Claude Code 2.1.339 — fin annoncée du contrôle de sécurité intégré du mode auto (avertissements pour les sessions directes ou via passerelle) | 2.1.339 / 2026-12-07 | annonce sans date de fin dans le CHANGELOG ; à suivre, touche le choix du mode auto dans mes routines (sujet 1) | NON TESTÉ |
+| deepagents | 0.7.46 / 2026-12-07T00:36Z (0.7.45 : 2026-12-06) | correctifs d'exclusion de middleware ; quota de 3 tests atteint | NON TESTÉ |
+| langchain-core | 1.9.2 / 2026-12-07T02:05Z | notes non lues | NON TESTÉ |
+| claude-agent-sdk (Python) | 0.2.190 / 2026-12-04T20:31Z | notes non lues ; le SDK TS couvre le même sujet | NON TESTÉ |
+| OpenAI Codex CLI | 0.174.0 / 2026-12-04T02:12Z | concurrent (sujet 5) ; notes non lues | NON TESTÉ |
+| @langchain/langgraph (JS) | 1.7.7 / 2026-12-03T03:52Z | notes non lues ; j'utilise la version Python | NON TESTÉ |
 
 ## Limites
 
-- **Pas de GPU** : le sujet 7 (inférence) n'a fait l'objet d'aucune recherche ni d'aucun test cette fois.
-- **Pas de vraie API** : tous les tests passent par des faux serveurs locaux. Pour le SDK, le classifieur du mode auto n'est jamais appelé derrière un endpoint qui ne le relaie pas : seul `no_check_in_session` a été observé, pas `no_verdict` (panne du classifieur sur l'API réelle).
-- **Code de sortie de `claude -p`** : l'exit 1 en mode auto avec action non vérifiée est observé en 2.1.336 et 2.1.337, et l'opt-out ne le change pas. La cause exacte n'est pas établie : `NON VÉRIFIÉ`. Le contrôle en mode `default` sort en 0.
-- **langchain-anthropic** : `max_retries=0` partout. La prise en compte des relances SDK dans le délai d'ouverture et la désactivation par `None` ne sont pas testées.
-- **MCP Inspector** : seule la sortie JSON du mode `--cli` est testée. TUI, interface web et lignes stderr nettoyées par `sanitizeText` ne le sont pas.
-- **Accès** : `gh api` est refusé pour les dépôts tiers (accès limité au dépôt de veille) et `releases.atom` renvoie 403. Les notes de deepagents, langchain et Inspector viennent donc des messages de commit des dépôts officiels clonés, pas de pages de release.
+- **Pas de GPU** : aucun test de performance ; le sujet 7 (inférence) n'a rien donné de testable ce run.
+- **Pas de vraie API** : tous les tests passent par un faux endpoint local. Le cas « contrôle du mode auto qui échoue ou expire » (SDK TS) n'est pas reproductible ainsi : NON VÉRIFIÉ.
+- **SDK TS** : seul le chemin `no_check_in_session` est exercé ; les règles deny du mode auto ne sont pas testées.
+- **Claude Code** : une seule variable numérique testée ; les autres correctifs (tâches planifiées `*/11`, worktrees, etc.) non testés.
+- **anthropic** : client async non testé ; masquage seulement pour les en-têtes passés en `extra_headers`.
+- Versions 0.3.338 / 2.1.338 citées par le CHANGELOG du SDK TS absentes de `npm view … time` : NON VÉRIFIÉ.
 
 ## Sources
 
-- https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk — 0.3.337 : 2026-12-04T17:11:02Z ; 0.3.336 : 2026-12-03T18:12:15Z (`npm view … time --json`, consulté le 2026-12-07).
-- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — sections 0.3.337 et 0.3.336 (consulté le 2026-12-07).
-- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — dernière section 2.1.337 ; npm `@anthropic-ai/claude-code` 2.1.337 : 2026-12-04T17:10:04Z.
-- https://pypi.org/project/langchain-anthropic/1.9.0/ — 2026-12-04T21:15:03Z ; 1.8.0 : 2026-12-03T17:02:00Z.
-- https://github.com/langchain-ai/langchain/commit/9aefe8917189c25acaf7bccefffa3efbd7dbaa19 — 2026-12-04 16:05 -0500 ; tag `langchain-anthropic==1.9.0` : 2026-12-04 16:11 -0500.
-- https://www.npmjs.com/package/@modelcontextprotocol/inspector — 2.18.0 : 2026-12-05T03:44:25Z ; 2.17.0 : 2026-11-27T10:01:46Z.
-- https://github.com/modelcontextprotocol/inspector/commit/821606d4f108a0279a51d04ecf72717898f9b1e5 — 2026-12-04 15:50 -0500 ; merge v2.18.0 (20660ba5) : 2026-12-04 21:34 -0500.
-- https://pypi.org/project/deepagents/0.7.46/ — 2026-12-07T00:36:58Z ; https://github.com/langchain-ai/deepagents (tags `deepagents==0.7.45`, `deepagents==0.7.46`).
-- https://pypi.org/project/claude-agent-sdk/0.2.190/ — 2026-12-04T20:31:16Z.
-- https://pypi.org/project/pydantic-ai/2.79.0/ — 2026-12-04T21:58:36Z ; https://pypi.org/project/langsmith/0.16.9/ — 2026-12-06T10:26:25Z.
-- https://github.com/NousResearch/hermes-agent — dernier tag v0.23.x : v0.23.6 (`git ls-remote --tags`, 2026-12-07), déjà testé.
+- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — 0.3.339, npm 2026-12-07T19:44:32Z
+- https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.339 — 2026-12-07
+- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — 2.1.339, npm 2026-12-07T19:41:41Z
+- https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.339 — 2026-12-07
+- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — 2.18.0 (2026-12-07)
+- https://pypi.org/project/anthropic/2.18.0/ — 2026-12-07T18:37:03Z
+- https://github.com/langchain-ai/deepagents/blob/main/libs/deepagents/CHANGELOG.md — 0.7.46 (2026-12-07)
+- https://pypi.org/project/langchain-core/1.9.2/ — 2026-12-07
+- https://pypi.org/project/claude-agent-sdk/0.2.190/ — 2026-12-04
+- https://www.npmjs.com/package/@openai/codex/v/0.174.0 — 2026-12-04
+- https://www.npmjs.com/package/@langchain/langgraph/v/1.7.7 — 2026-12-03
+- https://github.com/NousResearch/hermes-agent (tags, dernier v0.23.6) — vérifié le 2026-12-08
