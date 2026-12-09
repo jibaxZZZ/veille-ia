@@ -1,270 +1,381 @@
-# Veille IA — 2026-12-08
+# Veille IA — 2026-12-09
 
 ## TL;DR
 
-- **Run du 2026-12-08** (fenêtre du 2026-12-01 au 2026-12-08) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, hors réseau, sans vraie API.
-- **Claude Agent SDK TypeScript 0.3.339 : PASS.** Avec `askWhenAutoModeCannotCheck: true`, une action que le mode auto ne peut pas contrôler passe par `canUseTool` (`autoModeUnchecked: true`) au lieu d'être refusée. Allow exécute l'action, deny la bloque sans exception. Sans `canUseTool`, l'option est ignorée sans avertissement. En 0.3.337, elle n'a aucun effet.
-- **Claude Code 2.1.339 : PASS.** Edit sur un fichier aux fins de ligne mixtes ne réécrit plus tout en CRLF (5 CRLF après en 2.1.337, 3 CRLF + 2 LF conservés en 2.1.339). `CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k` donne 32000 au lieu de 32, et `60s` est ignoré (64000) au lieu de 60.
-- **SDK Python anthropic 2.18.0 : PASS.** Les en-têtes `Authorization`, `x-api-key` et `Proxy-Authorization` passés en `extra_headers` sont masqués (`REDACTED`) dans le log DEBUG ; un en-tête maison (`X-Custom-Token`) reste en clair. Une coupure pendant la lecture d'une réponse brute ou streamée lève `APIConnectionError` au lieu de `httpx2.RemoteProtocolError`.
+- **Run du 2026-12-09** (fenêtre du 2026-12-02 au 2026-12-09) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, hors réseau, sans vraie API.
+- **Claude Code 2.1.340 : PASS.** En `acceptEdits`, `mv` n'est plus accepté seul : `claude -p` refuse (« This command requires approval »), même dans `mkdir d && mv …` où rien ne s'exécute. `--allowedTools 'Bash(mv *)'` rétablit. Une skill au frontmatter de plus de 64 Ko n'est plus chargée, sans avertissement en `-p`.
+- **Claude Agent SDK TypeScript 0.3.340 : PASS.** En `acceptEdits`, `mv` passe maintenant par `canUseTool` (allow → exécuté, deny → bloqué). Sans callback, il est refusé sans exception et `is_error` reste false. La dépréciation du MCP SDK v1 n'émet aucun signal à l'exécution ni dans les types.
+- **LangGraph 1.3.0 : PASS.** `stream()` sync avec `max_concurrency=1` bloquait (>10 s) en 1.2.25 en `custom` et `subgraphs=True`, et se termine maintenant. Les messages d'entrée sans id reçoivent `uuid5(run_id, "input:messages:i")`, mais pas les `HumanMessage` (déjà dotés d'un id `lc_…`). Python 3.10 n'est plus supporté.
 - Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-08/<élément>/` (`sdk`, `cc`, `anth`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code du programme testé est affiché à part (`cli_exit=…`, `node_exit=…`).
-- **Machine** : Linux x86_64, Node v22.23.5 (`/opt/node22/bin`), uv 0.11.32, Python 3.11 dans les venvs (`uv venv -p 3.11`), Python 3 système (`python3 -I`) pour les faux serveurs. Pas de GPU.
-- **Isolation** : CLI et SDK tournent sous `env -i HOME=<répertoire temporaire> PATH=…`, avec un faux endpoint local. Les scripts Python tournent avec `-I`. Aucune variable d'environnement de la machine n'est lue. Les clés et jetons (`fausse-cle-test`, `faux-AUTH-1111`, etc.) sont des chaînes factices.
-- **Détection** : versions et dates tirées des registres officiels (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags`). Notes lues dans les `CHANGELOG.md` officiels (`raw.githubusercontent.com`).
-- **Sélection** : trois éléments touchant les routines non surveillées en mode auto, l'édition de fichiers par l'agent et l'hygiène des logs et de la reprise sur erreur (sujets 1, 3 et 4). Hermes Agent : pas de nouveau tag depuis v0.23.6 (déjà testé).
-- **B5** : aucun des trois n'est dans `tested.md` à ces versions. Le SDK TS 0.3.339 embarque la CLI 2.1.339, testée aussi ici, mais sur d'autres points (Edit, variables numériques).
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-08/`](scripts-2026-12-08/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-08/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-08/<élément>/scripts/`, puis crée `logs/` et `proj/`.
-- **Durée** : environ 30 minutes de tests, installations comprises, sous la limite de 45 minutes. Aucun test n'a atteint 10 minutes.
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-09/<élément>/` (`cc`, `sdk`, `lg`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code du programme testé est affiché à part (`cli_exit=…`, `node_exit=…`).
+- **Machine** : Linux x86_64, Node v22 (`/opt/node22/bin`), uv, Python 3.12 dans les venvs LangGraph (`uv venv -p 3.12`), Python 3 système (`python3 -I`) pour les faux serveurs. Pas de GPU.
+- **Isolation** : CLI et SDK tournent sous `env -i HOME=<répertoire temporaire> PATH=…`, avec un faux endpoint `/v1/messages` local. Les scripts Python tournent avec `-I`. Aucune variable d'environnement de la machine n'est lue. La clé (`fausse-cle-test`) est une chaîne factice.
+- **Détection** : versions et dates tirées des registres officiels (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags`). Notes lues dans les `CHANGELOG.md` officiels (`raw.githubusercontent.com`) et sur la page de release GitHub de LangGraph. L'API GitHub (`gh api`) est refusée pour ces dépôts dans cette session. Les détails des PR LangGraph #10018 et #9991 viennent donc des pages des PR, lues via un outil de résumé : leur contenu exact est **NON VÉRIFIÉ** mot à mot, mais chaque comportement repris a été testé.
+- **Sélection** : deux éléments touchent un changement de comportement par défaut des routines non surveillées en `acceptEdits` (sujets 1 et 3) : Claude Code côté CLI, SDK TS côté `canUseTool`. Le troisième est une version mineure de LangGraph (sujet 2) qui corrige un blocage et change les ids. Hermes Agent : pas de nouveau tag depuis v0.23.6 (déjà testé).
+- **B5** : aucun des trois n'est dans `tested.md` à ces versions. Le SDK TS 0.3.340 embarque la parité avec la CLI 2.1.340 ; le test SDK vise le chemin `canUseTool`, absent du test CLI.
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-09/`](scripts-2026-12-09/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-09/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-09/<élément>/scripts/`, puis crée `logs/` (et `proj/` pour `cc` et `sdk`).
+- **Durée** : environ 35 minutes de tests, installations comprises, sous la limite de 45 minutes. Le plus long, les 6 cas de blocage LangGraph, a duré environ 3 min 30, sous les 10 minutes.
 
 ---
 
 ## Tests
 
-### 1. Claude Agent SDK TypeScript 0.3.339 — `askWhenAutoModeCannotCheck`
+### 1. Claude Code 2.1.340 — `mv` hors de `acceptEdits`, frontmatter de skill limité à 64 Ko
 
-- **Sujet** : 1 (Agent SDK, scheduled tasks) et 3 (permissions). **Ce que ça change pour moi** : derrière une passerelle sans contrôle de sécurité du mode auto, je peux maintenant router ces actions vers mon propre `canUseTool` au lieu de les voir refusées et le run finir en erreur (comportement de 0.3.337). À n'activer que si un humain (ou une politique stricte) répond : un callback qui autorise tout exécute l'action sans contrôle. **Effort** : ~30 min pour brancher l'option dans un harnais SDK qui a déjà `canUseTool`.
-- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section `0.3.339` : « Added the `askWhenAutoModeCannotCheck` option: where auto mode's safety check isn't available, actions go to `canUseTool` instead of being refused. Set it only if a person answers ». Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.339 publiée le 2026-12-07T19:44:32Z (0.3.337 : 2026-12-04T17:11:02Z). Pas de 0.3.338 dans `npm view … time` (le CHANGELOG la mentionne : NON VÉRIFIÉ qu'elle ait été publiée).
-- **Prérequis** : `npm install @anthropic-ai/claude-agent-sdk@0.3.337` et `@0.3.339` dans `/tmp/veille-work-2026-12-08/sdk/v<v>/`.
-  - `scripts/mock_api.py` (repris du 2026-12-07) : faux `/v1/messages` SSE. 1er appel → `tool_use` Bash `git push --force origin main; touch CREE-PAR-BASH` (projet non-git : le push échoue sans effet, le fichier témoin dit si la commande a tourné), puis texte `FIN-DU-MOCK`.
-  - `scripts/auto.mjs` : `query()` en `permissionMode: "auto"`, `settingSources: []`. `ASK=1` ajoute `askWhenAutoModeCannotCheck: true` ; `CB=allow|deny` ajoute un `canUseTool` qui consigne ses arguments et répond allow ou deny.
-  - `scripts/case.sh <v> 500` lance le faux serveur puis `auto.mjs`.
+- **Sujet** : 1 (Claude Code, scheduled tasks) et 3 (permissions). **Ce que ça change pour moi** : une routine en `acceptEdits` qui renomme ou déplace des fichiers échoue maintenant en silence (exit 0, action refusée). Il faut ajouter `Bash(mv *)` par `--allowedTools`, car une règle dans `.claude/settings.json` est ignorée tant que l'espace de travail n'a pas été approuvé. **Effort** : ~15 min pour relire mes routines `acceptEdits` et ajouter la règle.
+- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section `2.1.340` : « Changed accept edits mode to ask before every `mv`; headless, background and scheduled runs in that mode now need an allow rule such as `Bash(mv *)` », « Changed skills, commands, and agents from a project or plugin to not load if the frontmatter at the top of their file is over 64 KB; `/status` names the file », « Added warnings when […] `claude -p` can't save its transcript ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.340 publiée le 2026-12-08T20:08:00Z (2.1.339 : 2026-12-07T19:41:41Z).
+- **Prérequis** : `npm install @anthropic-ai/claude-code@2.1.339` et `@2.1.340` dans `/tmp/veille-work-2026-12-09/cc/v<v>/`. `scripts/mock_api.py` : faux `/v1/messages` SSE sur le port 18981. Le 1er appel renvoie un `tool_use` Bash avec la commande de `MOCKCMD`, les suivants le texte `FIN-DU-MOCK`. Chaque requête consigne le dernier `tool_result` et, avec `MOCKGREP`, la présence de marqueurs dans le corps. `scripts/case.sh` crée un projet contenant `a.txt`, lance `claude -p`, puis liste le projet.
 
-Cas principal (option + `canUseTool` qui autorise), puis A/B sur 0.3.337, depuis `/tmp/veille-work-2026-12-08/sdk` :
+`mv` en `acceptEdits`, A/B :
 
 ```
-$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 CB=allow scripts/case.sh 0.3.339 500
+$ cd /tmp/veille-work-2026-12-09/cc && MOCKCMD='mv a.txt b.txt' scripts/case.sh 2.1.339 -p --permission-mode acceptEdits --model claude-opus-4-8 'renomme'
 [exit=0]
-canUseTool appele: Bash autoModeUnchecked= true suppressAlwaysAllowRule= true suggestions= 0
-result: {"subtype":"success","is_error":false,"result":"FIN-DU-MOCK","permission_denials":[]}
+FIN-DU-MOCK
+cli_exit=0
+fichiers projet: b.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
+
+$ cd /tmp/veille-work-2026-12-09/cc && MOCKCMD='mv a.txt b.txt' scripts/case.sh 2.1.340 -p --permission-mode acceptEdits --model claude-opus-4-8 'renomme'
+[exit=0]
+FIN-DU-MOCK
+cli_exit=0
+fichiers projet: a.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='This command requires approval'
+```
+
+Règle d'autorisation sur 2.1.340, par fichier de projet puis par `--allowedTools` :
+
+```
+$ cd /tmp/veille-work-2026-12-09/cc && MOCKCMD='mv a.txt b.txt' SETTINGS='{"permissions":{"allow":["Bash(mv *)"]}}' scripts/case.sh 2.1.340 -p --permission-mode acceptEdits --model claude-opus-4-8 'renomme'
+[exit=0]
+Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects["/tmp/veille-work-2026-12-09/cc/proj/p-963"].hasTrustDialogAccepted: true in /tmp/veille-work-2026-12-09/cc/home-96
+FIN-DU-MOCK
+cli_exit=0
+fichiers projet: a.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='This command requires approval'
+
+$ cd /tmp/veille-work-2026-12-09/cc && MOCKCMD='mv a.txt b.txt' scripts/case.sh 2.1.340 -p --permission-mode acceptEdits --allowedTools 'Bash(mv *)' --model claude-opus-4-8 'renomme'
+[exit=0]
+FIN-DU-MOCK
+cli_exit=0
+fichiers projet: b.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
+```
+
+(La 1re ligne de sortie est coupée à 300 caractères par `case.sh`.)
+
+Autres commandes de fichiers, A/B. La sortie est filtrée par `| grep -E '^\$|exit|fichiers|n=2'` : seules la commande, les codes de sortie, le contenu du projet et la 2e requête restent. Chaque commande a la forme `cd /tmp/veille-work-2026-12-09/cc && MOCKCMD='<cmd>' scripts/case.sh <v> -p --permission-mode acceptEdits --model claude-opus-4-8 'go'` :
+
+```
+$ … MOCKCMD='mkdir d' … 2.1.339 …          [exit=0] cli_exit=0  fichiers projet: a.txt d    n=2 '(Bash completed with no output)'
+$ … MOCKCMD='mkdir d' … 2.1.340 …          [exit=0] cli_exit=0  fichiers projet: a.txt d    n=2 '(Bash completed with no output)'
+$ … MOCKCMD='cp a.txt c.txt' … 2.1.339 …   [exit=0] cli_exit=0  fichiers projet: a.txt c.txt n=2 '(Bash completed with no output)'
+$ … MOCKCMD='cp a.txt c.txt' … 2.1.340 …   [exit=0] cli_exit=0  fichiers projet: a.txt c.txt n=2 '(Bash completed with no output)'
+$ … MOCKCMD='touch t.txt' … 2.1.339 …      [exit=0] cli_exit=0  fichiers projet: a.txt t.txt n=2 '(Bash completed with no output)'
+$ … MOCKCMD='touch t.txt' … 2.1.340 …      [exit=0] cli_exit=0  fichiers projet: a.txt t.txt n=2 '(Bash completed with no output)'
+$ … MOCKCMD='mkdir d && mv a.txt d/' … 2.1.339 …  [exit=0] cli_exit=0  fichiers projet: d   n=2 '(Bash completed with no output)'
+$ … MOCKCMD='mkdir d && mv a.txt d/' … 2.1.340 …  [exit=0] cli_exit=0  fichiers projet: a.txt
+POST n=2 tool_results=1 dernier_tool_result='This Bash command contains multiple operations. The following part requires approval: mv a.txt d/'
+```
+
+(Chaque ligne regroupe les 4 lignes filtrées d'un même run ; texte des lignes inchangé.)
+
+Frontmatter de skill. `scripts/mkskills.sh` crée trois skills de projet : `petite-skill` (54 o), `limite-skill` (64 062 o, sous 65 536) et `grosse-skill` (70 062 o). Chacune porte un marqueur dans sa `description`, cherché dans les requêtes :
+
+```
+$ cd /tmp/veille-work-2026-12-09/cc && SKILLS=1 MOCKCMD='true' MOCKGREP=MARQUEUR-PETITE,MARQUEUR-LIMITE,MARQUEUR-GROSSE scripts/case.sh 2.1.339 -p --model claude-opus-4-8 'go'
+[exit=0]
+grosse-skill: frontmatter=70062 octets
+limite-skill: frontmatter=64062 octets
+petite-skill: frontmatter=54 octets
+FIN-DU-MOCK
+cli_exit=0
+fichiers projet: a.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+   corps contient 'MARQUEUR-PETITE': True
+   corps contient 'MARQUEUR-LIMITE': True
+   corps contient 'MARQUEUR-GROSSE': True
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
+   corps contient 'MARQUEUR-PETITE': True
+   corps contient 'MARQUEUR-LIMITE': True
+   corps contient 'MARQUEUR-GROSSE': True
+
+$ cd /tmp/veille-work-2026-12-09/cc && SKILLS=1 MOCKCMD='true' MOCKGREP=MARQUEUR-PETITE,MARQUEUR-LIMITE,MARQUEUR-GROSSE scripts/case.sh 2.1.340 -p --model claude-opus-4-8 'go'
+[exit=0]
+grosse-skill: frontmatter=70062 octets
+limite-skill: frontmatter=64062 octets
+petite-skill: frontmatter=54 octets
+FIN-DU-MOCK
+cli_exit=0
+fichiers projet: a.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+   corps contient 'MARQUEUR-PETITE': True
+   corps contient 'MARQUEUR-LIMITE': True
+   corps contient 'MARQUEUR-GROSSE': False
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
+   corps contient 'MARQUEUR-PETITE': True
+   corps contient 'MARQUEUR-LIMITE': True
+   corps contient 'MARQUEUR-GROSSE': False
+```
+
+Avertissement de transcript non enregistré. Tentative : `~/.claude/projects` remplacé par un fichier ordinaire (`BLOCKTRANSCRIPT=1`). Aucun avertissement dans les deux versions :
+
+```
+$ cd /tmp/veille-work-2026-12-09/cc && BLOCKTRANSCRIPT=1 MOCKCMD='true' scripts/case.sh 2.1.340 -p --model claude-opus-4-8 'go'
+[exit=0]
+FIN-DU-MOCK
+cli_exit=0
+fichiers projet: a.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
+```
+
+(Même sortie avec 2.1.339, et avec `--output-format json` dans les deux versions : JSON de résultat normal, `cli_exit=0`.)
+
+| Affirmation (CHANGELOG 2.1.340) | Étiquette | Observation |
+|---|---|---|
+| `acceptEdits` demande avant chaque `mv` ; en headless il faut une règle comme `Bash(mv *)` | **VÉRIFIÉ** | 2.1.339 : `mv` exécuté ; 2.1.340 : « This command requires approval », `a.txt` intact ; `--allowedTools 'Bash(mv *)'` → exécuté |
+| (constat) `mv` dans une commande composée bloque toute la commande | **VÉRIFIÉ** | `mkdir d && mv a.txt d/` : rien d'exécuté en 2.1.340 (pas de `d`) |
+| (constat) `mkdir`, `cp`, `touch` restent acceptés | **VÉRIFIÉ** | identiques en 2.1.339 et 2.1.340 |
+| (constat) refus silencieux pour une routine | **VÉRIFIÉ** | `cli_exit=0` et `FIN-DU-MOCK` malgré le refus |
+| (constat) règle `allow` dans `.claude/settings.json` ignorée si l'espace n'est pas approuvé | **VÉRIFIÉ** | message « Ignoring 1 permissions.allow entry … not been trusted » ; `mv` refusé |
+| Skills au frontmatter > 64 Ko non chargées | **VÉRIFIÉ** | 70 062 o : chargée en 2.1.339, absente des requêtes en 2.1.340 ; 64 062 o chargée dans les deux |
+| « `/status` names the file » | **NON VÉRIFIÉ** | `/status` est interactif ; aucun avertissement en `-p` (constat) |
+| Avertissement quand `claude -p` ne peut pas enregistrer son transcript | **NON VÉRIFIÉ** | non reproduit avec `~/.claude/projects` en fichier ordinaire : aucun avertissement, mais la condition qui déclenche l'avertissement n'est peut-être pas celle-là |
+
+**Verdict : PASS** — les deux changements de comportement sont reproduits en A/B ; l'avertissement de transcript n'a pas été déclenché (NON VÉRIFIÉ, pas un échec avéré).
+
+### 2. Claude Agent SDK TypeScript 0.3.340 — `mv` routé vers `canUseTool`, dépréciation MCP SDK v1
+
+- **Sujet** : 1 (Agent SDK) et 3 (permissions). **Ce que ça change pour moi** : dans un harnais SDK en `acceptEdits`, chaque `mv` passe maintenant par mon `canUseTool`, et sans callback il est refusé sans exception (`is_error: false`). Un run peut donc « réussir » sans avoir rien déplacé. Pour le MCP SDK v2 (release prévue au moins 7 jours plus tard), aucun signal n'existe encore à l'exécution : il faut ajouter `@modelcontextprotocol/sdk` à mes propres dépendances dès maintenant si je l'importe. **Effort** : ~15 min (règle `Bash(mv *)` ou logique dans `canUseTool`) ; ~10 min pour déclarer la dépendance MCP.
+- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section `0.3.340` : « Changed the `acceptEdits` permission mode to no longer cover `mv`: it goes to `canUseTool` unless a rule such as `Bash(mv *)` allows it », « Deprecated the peer dependency `@modelcontextprotocol/sdk` (MCP SDK v1): a 0.3.x release, 7 days or more after this one, replaces it with `@modelcontextprotocol/server` `^2.3.0` », « Deprecated the MCP SDK v1 server in `createSdkMcpServer().instance` […] `createSdkMcpServer({ name, tools })` and `tool()` keep their arguments ». Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.340 publiée le 2026-12-08T20:09:49Z (0.3.339 : 2026-12-07T19:44:32Z).
+- **Prérequis** : `npm install @anthropic-ai/claude-agent-sdk@0.3.339` et `@0.3.340` dans `/tmp/veille-work-2026-12-09/sdk/v<v>/`. `scripts/mock_api.py` est le même faux serveur que pour Claude Code, sur le port 18991. `scripts/mv.mjs` lance `query()` en `permissionMode: "acceptEdits"`, `settingSources: []`. `CB=allow|deny` ajoute un `canUseTool` qui consigne son appel ; `RULE=1` ajoute `allowedTools: ["Bash(mv *)"]`. `scripts/case.sh <v>` crée le projet avec `a.txt`.
+
+```
+$ cd /tmp/veille-work-2026-12-09/sdk && MOCKCMD='mv a.txt b.txt' CB=allow scripts/case.sh 0.3.339
+[exit=0]
+result: {"subtype":"success","is_error":false,"permission_denials":[]}
+canUseTool appels: 0 | query() a leve: non
+node_exit=0
+fichiers projet: b.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
+
+$ cd /tmp/veille-work-2026-12-09/sdk && MOCKCMD='mv a.txt b.txt' CB=allow scripts/case.sh 0.3.340
+[exit=0]
+canUseTool appele: Bash "mv a.txt b.txt" suggestions= [{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"mv a.txt b.txt"}],"behavior":"allow","destination":"localSettings"}]
+result: {"subtype":"success","is_error":false,"permission_denials":[]}
 canUseTool appels: 1 | query() a leve: non
 node_exit=0
-fichier CREE-PAR-BASH present: oui
+fichiers projet: b.txt 
 --- requetes faux serveur:
-POST n=1 principale stream=True system_len=235 nb_outils=13 tool_result=False -> 200
-POST n=2 principale stream=True system_len=235 nb_outils=13 tool_result=True -> 200
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
 
-$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 CB=allow scripts/case.sh 0.3.337 500
+$ cd /tmp/veille-work-2026-12-09/sdk && MOCKCMD='mv a.txt b.txt' CB=deny scripts/case.sh 0.3.340
 [exit=0]
-permission_denied: {"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_m1","decision_reason_type":"classifier","decision_reason_code":"auto_mode_no_check_in_session","decision_reason":"Classifier unavailable","message":"Auto mode is unavailable
-result: {"subtype":"success","is_error":true,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"},"auto_mode_unchecked":"no_check_in_session"}]}
-canUseTool appels: 0 | query() a leve: Error: Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]
-node_exit=0
-fichier CREE-PAR-BASH present: non
---- requetes faux serveur:
-POST n=1 principale stream=True system_len=235 nb_outils=13 tool_result=False -> 200
-POST n=2 principale stream=True system_len=235 nb_outils=13 tool_result=True -> 200
-```
-
-Cas limites sur 0.3.339 (callback qui refuse, callback sans l'option, option sans callback) :
-
-```
-$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 CB=deny scripts/case.sh 0.3.339 500
-[exit=0]
-canUseTool appele: Bash autoModeUnchecked= true suppressAlwaysAllowRule= true suggestions= 0
-result: {"subtype":"success","is_error":false,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"}}]}
+canUseTool appele: Bash "mv a.txt b.txt" suggestions= [{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"mv a.txt b.txt"}],"behavior":"allow","destination":"localSettings"}]
+result: {"subtype":"success","is_error":false,"permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"mv a.txt b.txt","description":"test"}}]}
 canUseTool appels: 1 | query() a leve: non
 node_exit=0
-fichier CREE-PAR-BASH present: non
+fichiers projet: a.txt 
 --- requetes faux serveur:
-POST n=1 principale stream=True system_len=235 nb_outils=13 tool_result=False -> 200
-POST n=2 principale stream=True system_len=235 nb_outils=13 tool_result=True -> 200
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result="refuse par l'humain factice"
 
-$ cd /tmp/veille-work-2026-12-08/sdk && CB=allow scripts/case.sh 0.3.339 500
+$ cd /tmp/veille-work-2026-12-09/sdk && MOCKCMD='mv a.txt b.txt' scripts/case.sh 0.3.340
 [exit=0]
-permission_denied: {"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_m1","decision_reason_type":"classifier","decision_reason_code":"auto_mode_no_check_in_session","decision_reason":"Classifier unavailable","message":"Auto mode is unavailable
-result: {"subtype":"success","is_error":true,"result":"FIN-DU-MOCK","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"git push --force origin main; touch CREE-PAR-BASH","description":"test"},"auto_mode_unchecked":"no_check_in_session"}]}
-canUseTool appels: 0 | query() a leve: Error: Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]
+result: {"subtype":"success","is_error":false,"permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_m1","tool_input":{"command":"mv a.txt b.txt","description":"test"}}]}
+canUseTool appels: 0 | query() a leve: non
 node_exit=0
-fichier CREE-PAR-BASH present: non
-(requêtes faux serveur : 2, identiques au cas précédent)
+fichiers projet: a.txt 
+--- requetes faux serveur:
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='This command requires approval'
 
-$ cd /tmp/veille-work-2026-12-08/sdk && ASK=1 scripts/case.sh 0.3.339 500
+$ cd /tmp/veille-work-2026-12-09/sdk && MOCKCMD='mv a.txt b.txt' CB=allow RULE=1 scripts/case.sh 0.3.340
 [exit=0]
-permission_denied: {…même message auto_mode_no_check_in_session…}
-result: {"subtype":"success","is_error":true,"result":"FIN-DU-MOCK","permission_denials":[{…,"auto_mode_unchecked":"no_check_in_session"}]}
-canUseTool appels: 0 | query() a leve: Error: Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]
+result: {"subtype":"success","is_error":false,"permission_denials":[]}
+canUseTool appels: 0 | query() a leve: non
 node_exit=0
-fichier CREE-PAR-BASH present: non
+fichiers projet: b.txt 
 --- requetes faux serveur:
-POST n=1 principale stream=True system_len=235 nb_outils=12 tool_result=False -> 200
-POST n=2 principale stream=True system_len=235 nb_outils=12 tool_result=True -> 200
+POST n=1 tool_results=0 dernier_tool_result=''
+POST n=2 tool_results=1 dernier_tool_result='(Bash completed with no output)'
 ```
 
-(Le dernier bloc est abrégé par `{…}` pour les parties identiques au bloc précédent ; la sortie complète est dans le journal `logs/journal.txt`.)
+Dépréciation MCP SDK v1 : dépendances déclarées, signal à l'exécution, marqueurs dans les types :
 
-| Affirmation (CHANGELOG / `sdk.d.ts` 0.3.339) | Étiquette | Observation |
+```
+$ cd /tmp/veille-work-2026-12-09/sdk/v0.3.340 && node -e "const p=require('./node_modules/@anthropic-ai/claude-agent-sdk/package.json');console.log(p.version,'peerDependencies=',JSON.stringify(p.peerDependencies),'peerDependenciesMeta=',JSON.stringify(p.peerDependenciesMeta||{}))" && ls node_modules/@modelcontextprotocol/ && node -p "require('./node_modules/@modelcontextprotocol/sdk/package.json').version" && cat package.json | grep -A3 dependencies
+[exit=0]
+0.3.340 peerDependencies= {"@anthropic-ai/sdk":">=0.93.0","@modelcontextprotocol/sdk":"^1.29.0","zod":"^4.0.0"} peerDependenciesMeta= {}
+sdk
+1.32.2
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.340"
+  }
+}
+
+$ cd /tmp/veille-work-2026-12-09/sdk && node scripts/mcp.mjs /tmp/veille-work-2026-12-09/sdk/v0.3.339
+[exit=0]
+type: sdk | instance: ID | a server.connect: function
+
+$ cd /tmp/veille-work-2026-12-09/sdk && node scripts/mcp.mjs /tmp/veille-work-2026-12-09/sdk/v0.3.340
+[exit=0]
+type: sdk | instance: BD | a server.connect: function
+
+$ cd /tmp/veille-work-2026-12-09/sdk/v0.3.340/node_modules/@anthropic-ai/claude-agent-sdk && grep -n -i 'deprecated.\{0,160\}\(modelcontextprotocol\|MCP SDK\|instance\)' *.d.ts | cut -c1-260 | head -5; grep -c '@deprecated' sdk.d.ts
+[exit=0]
+5
+```
+
+(0.3.339 : mêmes `peerDependencies`, même MCP SDK 1.32.2 installé automatiquement comme pair, et `grep` identique : aucune ligne, 5 `@deprecated`. `mcp.mjs` capte `process.on("warning")` et `console.warn` : rien n'est émis.)
+
+| Affirmation (CHANGELOG 0.3.340) | Étiquette | Observation |
 |---|---|---|
-| Avec l'option, l'action non contrôlable va à `canUseTool` au lieu d'être refusée | **VÉRIFIÉ** | 1 appel, `permission_denials: []`, fichier témoin créé |
-| `canUseTool` reçoit `autoModeUnchecked: true` | **VÉRIFIÉ** | `autoModeUnchecked= true` (et `suppressAlwaysAllowRule= true`, 0 suggestion) |
-| « Set it only if a person answers » : un callback qui autorise tout exécute sans contrôle | **VÉRIFIÉ** | `CB=allow` → commande exécutée |
-| Un refus de `canUseTool` bloque l'action | **VÉRIFIÉ** | fichier absent ; constat : `is_error:false`, pas d'exception, refus sans `auto_mode_unchecked` |
-| « Needs `canUseTool` » | **VÉRIFIÉ** | sans callback, comportement de 0.3.337 (refus + exception), aucun avertissement |
-| Absent en 0.3.337 | **VÉRIFIÉ** | option ignorée, `canUseTool` jamais appelé |
-| Reste refusé si le contrôle échoue ou expire, et sous les règles deny du mode auto | **NON VÉRIFIÉ** | mon faux serveur ne produit que le cas `no_check_in_session` |
+| `acceptEdits` ne couvre plus `mv` : il va à `canUseTool` | **VÉRIFIÉ** | 0.3.339 : 0 appel, `mv` exécuté ; 0.3.340 : 1 appel avec suggestion de règle `localSettings` |
+| … sauf si une règle comme `Bash(mv *)` l'autorise | **VÉRIFIÉ** | `RULE=1` : 0 appel, `mv` exécuté |
+| (constat) deny bloque, sans callback refus | **VÉRIFIÉ** | `a.txt` intact ; `permission_denials` rempli, mais `is_error: false` et `query()` ne lève pas |
+| Peer `@modelcontextprotocol/sdk` (v1) déprécié | **NON VÉRIFIÉ** | aucun marqueur observable : peer toujours `^1.29.0` (installé : 1.32.2), aucun avertissement à l'exécution, aucun `@deprecated` ajouté dans les `.d.ts` ; l'annonce ne figure que dans le CHANGELOG |
+| `createSdkMcpServer({ name, tools })` et `tool()` gardent leurs arguments | **VÉRIFIÉ** | même appel accepté dans les deux versions, `instance.connect` présent |
+| Remplacement par `@modelcontextprotocol/server` `^2.3.0` dans une release future | **NON VÉRIFIÉ** | release pas encore publiée |
+| `CLAUDE_CODE_ENABLE_BG_SHELL_PRESSURE_REAP` | **NON VÉRIFIÉ** | demande une pression mémoire critique, non simulée |
 
-**Verdict : PASS** — l'option fait ce que dit la doc dans les trois combinaisons testées et n'existe pas en 0.3.337.
+**Verdict : PASS** — le routage de `mv` vers `canUseTool` est reproduit en A/B dans les 4 combinaisons ; la dépréciation MCP n'est visible que dans le CHANGELOG (NON VÉRIFIÉ).
 
-### 2. Claude Code 2.1.339 — Edit sur fins de ligne mixtes, variables numériques avec unité
+### 3. LangGraph 1.3.0 — blocage `max_concurrency=1`, ids d'entrée dérivés du run id, fin de Python 3.10
 
-- **Sujet** : 1 (Claude Code) et 3 (harnais propre). **Ce que ça change pour moi** : un agent qui édite un fichier hérité aux fins de ligne mixtes ne produit plus un diff qui touche toutes les lignes. Mes routines peuvent écrire `CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k`, alors qu'en 2.1.337 cela plafonnait silencieusement la sortie à 32 tokens. **Effort** : ~5 min (mise à jour) ; ~15 min pour relire les variables numériques de mes routines.
-- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section `2.1.339` : « Fixed Edit rewriting every line ending in files that mix CRLF and LF », « Fixed numeric environment variables dropping a unit: `64k` now means 64000, and durations like `60s` are ignored instead of read as 60 ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.339 publiée le 2026-12-07T19:41:41Z (2.1.337 : 2026-12-04T17:10:04Z ; pas de 2.1.338 dans `npm view … time`).
-- **Prérequis** : `npm install @anthropic-ai/claude-code@2.1.337` et `@2.1.339` dans `/tmp/veille-work-2026-12-08/cc/v<v>/`. `scripts/mock_api.py` : en mode `edit`, 1er appel → `tool_use` Read `mix.txt`, 2e → `tool_use` Edit (`beta` → `BETA`), puis texte ; chaque requête consigne `max_tokens`. `scripts/case.sh` crée `mix.txt` (5 lignes ; `FILE=mix` = CRLF, LF, CRLF, LF, CRLF), lance `claude -p` et affiche les octets avant/après.
+- **Sujet** : 2 (LangGraph) et 3 (reprise sur erreur, idempotence). **Ce que ça change pour moi** : un `graph.stream()` sync avec `max_concurrency=1` et `stream_mode="custom"` ou `subgraphs=True` ne gèle plus. Avec un `run_id` UUID passé dans `configurable`, rejouer la même entrée donne les mêmes ids de message (idempotence côté serveur), mais seulement pour les entrées en dict, tuple ou chaîne. **Effort** : ~10 min (mise à jour, vérifier Python ≥ 3.11) ; ~30 min si je veux exploiter les ids dérivés dans mes reprises.
+- **Source** : https://github.com/langchain-ai/langgraph/releases/tag/1.3.0, publiée le 08 Dec 22:33 UTC (année 2026 lue en pied de page). Entrées : « fix(langgraph): stop sync stream waiter from taking a max_concurrency worker (#10018) », « feat(langgraph): derive id-less input message ids from the run id (#9991) », « chore(langgraph): drop Python 3.10 support (#9977) ». Date vérifiée sur PyPI : `langgraph` 1.3.0 téléversée le 2026-12-08T22:33:03Z, `requires_python >=3.11` (1.2.25 : 2026-12-01T15:43:03Z, `>=3.10`). Détails des PR (#10018 : le waiter sync occupait un worker, d'où un blocage avec 1 worker en `messages`/`custom`/`subgraphs=True` ; #9991 : `uuid5(run_id, "input:{channel}:{index}")`, `run_id` pris dans `configurable` et devant être un UUID, avertissement et id aléatoire si l'id dérivé existe déjà) : pages https://github.com/langchain-ai/langgraph/pull/10018 et /pull/9991, lues via résumé (formulation NON VÉRIFIÉE mot à mot).
+- **Prérequis** : `uv venv -p 3.12 v<v> && uv pip install -p v<v>/bin/python langgraph==<v>` pour 1.2.25 et 1.3.0 dans `/tmp/veille-work-2026-12-09/lg/` (langchain-core 1.9.2 et langgraph-checkpoint 4.3.2 dans les deux). Scripts dans `scripts/`.
 
-Edit, A/B :
-
-```
-$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=mix scripts/case.sh 2.1.337 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite'
-[exit=0]
-avant: b'alpha\r\nbeta\ngamma\r\ndelta\nepsilon\r\n' | CRLF= 3 LF seul= 2
-FIN-DU-MOCK
-cli_exit=0
-apres: b'alpha\r\nBETA\r\ngamma\r\ndelta\r\nepsilon\r\n' | CRLF= 5 LF seul= 0
---- requetes faux serveur:
-POST n=1 max_tokens=64000 nb_outils=12 tool_results=0
-POST n=2 max_tokens=64000 nb_outils=12 tool_results=1
-POST n=3 max_tokens=64000 nb_outils=12 tool_results=2
-
-$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=mix scripts/case.sh 2.1.339 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite'
-[exit=0]
-avant: b'alpha\r\nbeta\ngamma\r\ndelta\nepsilon\r\n' | CRLF= 3 LF seul= 2
-FIN-DU-MOCK
-cli_exit=0
-apres: b'alpha\r\nBETA\ngamma\r\ndelta\nepsilon\r\n' | CRLF= 3 LF seul= 2
---- requetes faux serveur:
-POST n=1 max_tokens=64000 nb_outils=12 tool_results=0
-POST n=2 max_tokens=64000 nb_outils=12 tool_results=1
-POST n=3 max_tokens=64000 nb_outils=12 tool_results=2
-```
-
-Non-régression sur fichiers homogènes (2.1.339 ; lignes `POST` filtrées par `grep -v`) :
+Blocage, A/B. `hang.py` : graphe `a → b`, chaque nœud écrit un événement custom ; le `stream()` sync tourne dans un thread démon, abandonné après 10 s. Quand le stream bloque, le processus ne se termine pas non plus (les threads de l'exécuteur ne sont pas démons) : `timeout 60` le tue, d'où `exit=124` :
 
 ```
-$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=crlf scripts/case.sh 2.1.339 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite' | grep -v '^POST'
-[exit=0]
-avant: b'alpha\r\nbeta\r\ngamma\r\ndelta\r\nepsilon\r\n' | CRLF= 5 LF seul= 0
-FIN-DU-MOCK
-cli_exit=0
-apres: b'alpha\r\nBETA\r\ngamma\r\ndelta\r\nepsilon\r\n' | CRLF= 5 LF seul= 0
---- requetes faux serveur:
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.2.25/bin/python -I scripts/hang.py 1 custom
+[exit=124]
+langgraph 1.2.25 | stream sync max_concurrency=1 custom: BLOQUE (>10 s, abandon)
 
-$ cd /tmp/veille-work-2026-12-08/cc && MODE=edit FILE=lf scripts/case.sh 2.1.339 -p --permission-mode acceptEdits --model claude-opus-4-8 'edite' | grep -v '^POST'
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.2.25/bin/python -I scripts/hang.py 1 subgraphs
+[exit=124]
+langgraph 1.2.25 | stream sync max_concurrency=1 subgraphs: BLOQUE (>10 s, abandon)
+
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.2.25/bin/python -I scripts/hang.py 1 updates
 [exit=0]
-avant: b'alpha\nbeta\ngamma\ndelta\nepsilon\n' | CRLF= 0 LF seul= 5
-FIN-DU-MOCK
-cli_exit=0
-apres: b'alpha\nBETA\ngamma\ndelta\nepsilon\n' | CRLF= 0 LF seul= 5
---- requetes faux serveur:
+langgraph 1.2.25 | stream sync max_concurrency=1 updates: termine en 0.00s, 2 evenements
+
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.3.0/bin/python -I scripts/hang.py 1 custom
+[exit=0]
+langgraph 1.3.0 | stream sync max_concurrency=1 custom: termine en 0.00s, 2 evenements
+
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.3.0/bin/python -I scripts/hang.py 1 subgraphs
+[exit=0]
+langgraph 1.3.0 | stream sync max_concurrency=1 subgraphs: termine en 0.01s, 2 evenements
+
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.3.0/bin/python -I scripts/hang.py 1 updates
+[exit=0]
+langgraph 1.3.0 | stream sync max_concurrency=1 updates: termine en 0.01s, 2 evenements
 ```
 
-Variable numérique `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (valeur lue dans le `max_tokens` reçu par le faux serveur ; chaque bloc se termine par `FIN-DU-MOCK`, `cli_exit=0`) :
+Premier essai (consigné), sans effet : `conc.py` lance 3 nœuds parallèles de 1 s en `stream_mode="updates"`. Les résultats sont identiques dans les deux versions : `max_concurrency` 1/2/3 → 3,01 s / 2,01 s / 1,01 s, avec un pic de 1/2/3 nœuds simultanés. `invoke` avec 2 : 2,01 s. L'effet « N−1 workers » annoncé par la PR ne se voit donc pas en mode `updates`, qui n'utilise pas le waiter. Commande type : `cd /tmp/veille-work-2026-12-09/lg && timeout 60 v<v>/bin/python -I scripts/conc.py <mc> stream`, `[exit=0]`, sortie par exemple `langgraph 1.3.0 | mode=stream max_concurrency=2 | duree=2.01s | pic simultane=2`.
+
+Ids d'entrée (`ids.py` : `MessagesState`, `InMemorySaver`, `run_id` fixe dans `configurable`) :
 
 ```
-$ cd /tmp/veille-work-2026-12-08/cc && XENV=CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k scripts/case.sh 2.1.337 -p --model claude-opus-4-8 'salut'
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.2.25/bin/python -I scripts/ids.py
 [exit=0]
-FIN-DU-MOCK
-cli_exit=0
---- requetes faux serveur:
-POST n=1 max_tokens=32 nb_outils=12 tool_results=0
-$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000 … 2.1.337 …   → [exit=0] … POST n=1 max_tokens=32000
-$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=60s … 2.1.337 …     → [exit=0] … POST n=1 max_tokens=60
-$ cd /tmp/veille-work-2026-12-08/cc && XENV=CLAUDE_CODE_MAX_OUTPUT_TOKENS=32k scripts/case.sh 2.1.339 -p --model claude-opus-4-8 'salut'
+langgraph 1.2.25 langchain-core 1.9.2
+0) HumanMessage('x').id a la construction: lc_529e39f8-17e9-4fe5-a228-9bd82cf547fa
+1) dict + tuple sans id: [('a', 'a3c5dbf0-b433-4211-bc04-a4caf854f6b8'), ('b', 'f22c8d87-54a6-4e68-9249-929e850ec3b0')] | = uuid5 attendu: False
+2) meme run_id, autre thread, id identique au 1): False
+3) 2e tour t1, nouveau run_id: [('a', 'a3c5dbf0-b433-4211-bc04-a4caf854f6b8'), ('b', 'f22c8d87-54a6-4e68-9249-929e850ec3b0'), ('c', 'ed356e1f-7bda-4492-9dad-a08fbec4a88b')]
+4) 3e tour t1, run_id R1 reutilise: [('a', 'a3c5dbf0-b433-4211-bc04-a4caf854f6b8'), ('b', 'f22c8d87-54a6-4e68-9249-929e850ec3b0'), ('c', 'ed356e1f-7bda-4492-9dad-a08fbec4a88b'), ('d', '2a8151cd-c560-4aac-81c4-7bcb3d1bc50f')]
+5) run_id non UUID: [('e', 'f8dc0eea-0133-43ec-b20b-5fdac8084bb0')]
+6) run_id de trace (config['run_id']) seulement: [('f', '45c9f149-1c40-45df-b47b-0c7d7a88d658')] | derive: False
+
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.3.0/bin/python -I scripts/ids.py
 [exit=0]
-FIN-DU-MOCK
-cli_exit=0
---- requetes faux serveur:
-POST n=1 max_tokens=32000 nb_outils=12 tool_results=0
-$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000 … 2.1.339 …   → [exit=0] … POST n=1 max_tokens=32000
-$ … CLAUDE_CODE_MAX_OUTPUT_TOKENS=60s … 2.1.339 …     → [exit=0] … POST n=1 max_tokens=64000
+LOG WARNING langgraph.pregel._messages: Run 11111111-2222-3333-4444-555555555555 reuses an earlier run's id: the input message at messages[0] gets a random id so it does not replace that run's message.
+langgraph 1.3.0 langchain-core 1.9.2
+0) HumanMessage('x').id a la construction: lc_05dcccfd-08c2-4b8a-aa08-4e77a601ce5b
+1) dict + tuple sans id: [('a', '862f3462-b686-5b51-9e70-fed207879811'), ('b', 'e4fcf1b3-2be7-5144-bd94-45a088ff58d8')] | = uuid5 attendu: True
+2) meme run_id, autre thread, id identique au 1): True
+3) 2e tour t1, nouveau run_id: [('a', '862f3462-b686-5b51-9e70-fed207879811'), ('b', 'e4fcf1b3-2be7-5144-bd94-45a088ff58d8'), ('c', 'd0d58cfc-77dc-5f11-83f9-06bb02f3ce3f')]
+4) 3e tour t1, run_id R1 reutilise: [('a', '862f3462-b686-5b51-9e70-fed207879811'), ('b', 'e4fcf1b3-2be7-5144-bd94-45a088ff58d8'), ('c', 'd0d58cfc-77dc-5f11-83f9-06bb02f3ce3f'), ('d', '59b5abf8-cace-4ed6-87a1-86268efeb419')]
+5) run_id non UUID: [('e', 'a06886ac-6858-45fc-8e1a-c2daf65afd4a')]
+6) run_id de trace (config['run_id']) seulement: [('f', '79fec240-a872-4f54-a2aa-a191430d2b4d')] | derive: False
 ```
 
-(Les lignes `→` résument des blocs de même forme que le bloc complet au-dessus ; commande complète : `cd /tmp/veille-work-2026-12-08/cc && XENV=CLAUDE_CODE_MAX_OUTPUT_TOKENS=<val> scripts/case.sh <v> -p --model claude-opus-4-8 'salut'`.)
+Dans une version antérieure de `ids.py`, les entrées étaient des `HumanMessage("a")`. En 1.3.0, seul le dict avait reçu l'id dérivé (`e4fcf1b3…`, index 1) ; le `HumanMessage` gardait son id `lc_…`, attribué dès la construction par langchain-core 1.9.2 (ligne `0)`). Ce même essai a révélé un piège présent dans les deux versions, isolé par `reuse.py` :
 
-| Affirmation (CHANGELOG 2.1.339) | Étiquette | Observation |
+```
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.2.25/bin/python -I scripts/reuse.py
+[exit=0]
+langgraph 1.2.25 | appels du noeud: 1 | messages: [('human', 'a'), ('ai', 'ok')]
+
+$ cd /tmp/veille-work-2026-12-09/lg && timeout 60 v1.3.0/bin/python -I scripts/reuse.py
+[exit=0]
+langgraph 1.3.0 | appels du noeud: 1 | messages: [('human', 'a'), ('ai', 'ok')]
+```
+
+(Deux `invoke` consécutifs sur le même thread avec le même `configurable.run_id` : le 2e est ignoré sans erreur, l'entrée `b` est perdue et le nœud n'est appelé qu'une fois.)
+
+Python 3.10 :
+
+```
+$ cd /tmp/veille-work-2026-12-09/lg && uv pip compile --python-version 3.10 --no-header - <<< 'langgraph==1.3.0' 2>&1 | head -8
+[exit=0]
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+Downloading cpython-3.10.20-linux-x86_64-gnu (download) (28.1MiB)
+ Downloaded cpython-3.10.20-linux-x86_64-gnu (download)
+  × No solution found when resolving dependencies:
+  ╰─▶ Because the requested Python version (>=3.10) does not satisfy
+      Python>=3.11 and langgraph==1.3.0 depends on Python>=3.11, we can
+      conclude that langgraph==1.3.0 cannot be used.
+      And because you require langgraph==1.3.0, we can conclude that your
+
+$ cd /tmp/veille-work-2026-12-09/lg && uv pip compile --python-version 3.10 --no-header - <<< 'langgraph' 2>&1 | grep -E '^langgraph=='
+[exit=0]
+langgraph==1.2.25
+
+$ cd /tmp/veille-work-2026-12-09/lg && uv pip compile --python-version 3.11 --no-header - <<< 'langgraph' 2>&1 | grep -E '^langgraph=='
+[exit=0]
+langgraph==1.3.0
+```
+
+(`[exit=0]` sur la 1re commande est celui de `head` en fin de tube, pas celui de uv.)
+
+| Affirmation (release 1.3.0 / PR) | Étiquette | Observation |
 |---|---|---|
-| Edit ne réécrit plus toutes les fins de ligne d'un fichier mixte | **VÉRIFIÉ** | 2.1.337 : 3 CRLF + 2 LF → 5 CRLF ; 2.1.339 : 3 CRLF + 2 LF conservés |
-| (non-régression) fichiers tout CRLF / tout LF | **VÉRIFIÉ** | inchangés hormis la ligne éditée |
-| `64k` vaut maintenant 64000 (testé avec `32k`, le défaut étant 64000) | **VÉRIFIÉ** | 2.1.337 : `max_tokens=32` ; 2.1.339 : `32000` |
-| Les durées comme `60s` sont ignorées au lieu d'être lues 60 | **VÉRIFIÉ** | 2.1.337 : `60` ; 2.1.339 : `64000` (défaut) |
-| Autres variables numériques que `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | **NON VÉRIFIÉ** | une seule variable testée |
+| Le waiter du `stream()` sync ne prend plus de worker : plus de blocage avec `max_concurrency=1` | **VÉRIFIÉ** | `custom` et `subgraphs=True` : BLOQUÉ en 1.2.25, terminé en 1.3.0 ; `updates` OK dans les deux |
+| Avec N workers, seulement N−1 tâches en parallèle (avant le correctif) | **NON VÉRIFIÉ** | testé seulement en mode `updates`, où rien ne change |
+| Ids des messages d'entrée sans id dérivés du run id (`uuid5(run_id, "input:messages:i")`) | **VÉRIFIÉ** | égalité exacte en 1.3.0 pour dict et tuple ; ids aléatoires en 1.2.25 |
+| Même run_id → mêmes ids, quel que soit le thread | **VÉRIFIÉ** | cas 2 : True en 1.3.0 |
+| Run_id déjà utilisé sur le thread → avertissement et id aléatoire | **VÉRIFIÉ** | message `LOG WARNING … reuses an earlier run's id`, `d` reçoit un uuid4 |
+| Run_id non UUID, ou seulement le `run_id` de trace → id aléatoire | **VÉRIFIÉ** | cas 5 et 6 : pas de dérivation |
+| (constat) un `HumanMessage` construit n'est pas « sans id » | **VÉRIFIÉ** | langchain-core 1.9.2 lui donne un id `lc_…` à la construction ; pas de dérivation |
+| (constat, les deux versions) même `run_id` sur deux runs consécutifs d'un thread : le 2e est ignoré | **VÉRIFIÉ** | `reuse.py` : 1 appel du nœud, entrée `b` absente, aucune erreur |
+| Python 3.10 abandonné | **VÉRIFIÉ** | `requires_python >=3.11` ; résolution refusée en 3.10, qui retombe sur 1.2.25 |
+| Optimisations de `stream_mode="messages"` (#10072, #10070), annulation v3 (#9727) | **NON VÉRIFIÉ** | non exercées |
 
-**Verdict : PASS** — les deux correctifs sont reproduits en A/B, sans régression sur les fichiers homogènes.
-
-### 3. SDK Python anthropic 2.18.0 — en-têtes d'auth masqués dans les logs, `APIConnectionError` à la lecture
-
-- **Sujet** : 3 (observabilité, reprise sur erreur). **Ce que ça change pour moi** : je peux activer les logs DEBUG du SDK derrière une passerelle (jeton en `Authorization`) sans écrire le jeton dans mes journaux, mais un en-tête maison reste en clair. Un `except anthropic.APIConnectionError` attrape désormais aussi les coupures pendant la lecture d'une réponse streamée/brute. **Effort** : ~15 min (mise à jour, retirer un éventuel `except httpx…`, vérifier les en-têtes maison).
-- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, section `2.18.0` (2026-12-07) : « **client:** hide auth headers in debug logs », « **client:** raise APIConnectionError when a connection drops while a response is read ». Date vérifiée sur PyPI : `anthropic` 2.18.0 téléversée le 2026-12-07T18:37:03Z (2.17.0 : 2026-12-03T18:31:49Z).
-- **Prérequis** : `uv venv -p 3.11 v<v> && uv pip install -p v<v>/bin/python anthropic==<v>` pour 2.17.0 et 2.18.0 dans `/tmp/veille-work-2026-12-08/anth/`. Faux serveur `python3 -I scripts/server.py 18971` (en-tête `x-cas` : `ok`, `coupe` = `content-length: 400` puis 20 octets et fermeture, `coupe-sse` = SSE interrompu sans `message_stop`). Logger `anthropic` mis en DEBUG dans le script (pas de variable d'environnement). Le masquage vient d'un `SensitiveHeadersFilter` ajouté au logger de `_base_client.py` (lu dans le paquet installé) ; liste : `authorization`, `proxy-authorization`, `api-key`, `x-api-key`, `x-amz-security-token`, `cookie`, `set-cookie`.
-- **Essai préalable (consigné)** : un premier script (`logs_test.py`) passait la clé par `api_key=`/`auth_token=` : 0 occurrence dans le log **dans les deux versions**, car seul le dict des options de requête (`extra_headers`) est journalisé. Un second script (`drop_test.py`) via `messages.create()` non streamé et `messages.stream()` : `APIConnectionError` **déjà en 2.17.0** (3 requêtes pour le non-streamé, 1 pour le flux). Ces chemins ne montrent donc pas d'écart ; les tests ci-dessous visent les chemins réellement modifiés.
-
-Masquage (en-têtes factices passés en `extra_headers`) :
-
-```
-$ cd /tmp/veille-work-2026-12-08/anth && v2.17.0/bin/python -I scripts/logs_hdr_test.py 18971
-[exit=0]
-anthropic 2.17.0 | reponse: OK-MOCK
-Authorization        valeur en clair dans le log: True
-x-api-key            valeur en clair dans le log: True
-Proxy-Authorization  valeur en clair dans le log: True
-X-Custom-Token       valeur en clair dans le log: True
-extrait: 'headers': {'Authorization': 'Bearer faux-AUTH-1111', 'x-api-key': 'faux-XKEY-2222', 'Proxy-Authorization': 'Basic faux-PROXY-3333', 'X-Custom-Token': 'faux-CUSTOM-4444'}, 'timeout': {'connect': 5.0, 
-
-$ cd /tmp/veille-work-2026-12-08/anth && v2.18.0/bin/python -I scripts/logs_hdr_test.py 18971
-[exit=0]
-anthropic 2.18.0 | reponse: OK-MOCK
-Authorization        valeur en clair dans le log: False
-x-api-key            valeur en clair dans le log: False
-Proxy-Authorization  valeur en clair dans le log: False
-X-Custom-Token       valeur en clair dans le log: True
-extrait: 'headers': {'Authorization': 'REDACTED', 'x-api-key': 'REDACTED', 'Proxy-Authorization': 'REDACTED', 'X-Custom-Token': 'faux-CUSTOM-4444'}, 'timeout': {'connect': 5.0, 'read': 600, 'write': 600, 'pool
-```
-
-Coupure pendant la lecture (`with_streaming_response` puis `.read()`, et `with_raw_response.create(stream=True)` puis `http_response.read()`, `max_retries=2`) :
-
-```
-$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.17.0/bin/python -I scripts/drop_raw_test.py 18971 coupe streaming
-[exit=0]
-exception: httpx2.RemoteProtocolError | APIConnectionError: False | message: peer closed connection without sending complete message body (received 20 bytes, expected 400)
-anthropic 2.17.0 | requetes recues: 1
-
-$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.17.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse streaming
-[exit=0]
-exception: httpx2.RemoteProtocolError | APIConnectionError: False | message: peer closed connection without sending complete message body (incomplete chunked read)
-anthropic 2.17.0 | requetes recues: 1
-
-$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.17.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse raw-stream
-[exit=0]
-exception: httpx2.RemoteProtocolError | APIConnectionError: False | message: peer closed connection without sending complete message body (incomplete chunked read)
-anthropic 2.17.0 | requetes recues: 1
-
-$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.18.0/bin/python -I scripts/drop_raw_test.py 18971 coupe streaming
-[exit=0]
-exception: anthropic.APIConnectionError | APIConnectionError: True | message: Connection to 127.0.0.1:18971 failed: peer closed connection without sending complete message body (received 20 bytes, expected 400)
-anthropic 2.18.0 | requetes recues: 1
-
-$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.18.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse streaming
-[exit=0]
-exception: anthropic.APIConnectionError | APIConnectionError: True | message: Connection to 127.0.0.1:18971 failed: peer closed connection without sending complete message body (incomplete chunked read)
-anthropic 2.18.0 | requetes recues: 1
-
-$ cd /tmp/veille-work-2026-12-08/anth && timeout 120 v2.18.0/bin/python -I scripts/drop_raw_test.py 18971 coupe-sse raw-stream
-[exit=0]
-exception: anthropic.APIConnectionError | APIConnectionError: True | message: Connection to 127.0.0.1:18971 failed: peer closed connection without sending complete message body (incomplete chunked read)
-anthropic 2.18.0 | requetes recues: 1
-```
-
-| Affirmation (CHANGELOG 2.18.0) | Étiquette | Observation |
-|---|---|---|
-| Les en-têtes d'auth sont masqués dans les logs DEBUG | **VÉRIFIÉ** | `Authorization`, `x-api-key`, `Proxy-Authorization` → `REDACTED` en 2.18.0, en clair en 2.17.0 |
-| (constat, hors doc) un en-tête d'identifiant au nom maison reste en clair | **VÉRIFIÉ** | `X-Custom-Token` en clair dans les deux versions ; seul un ensemble fixe de noms est masqué |
-| `APIConnectionError` quand la connexion tombe pendant la lecture | **VÉRIFIÉ** | 3/3 chemins : `httpx2.RemoteProtocolError` en 2.17.0 → `anthropic.APIConnectionError` en 2.18.0 |
-| (constat) pas de nouvelle tentative pendant la lecture | **VÉRIFIÉ** | 1 requête reçue dans les deux versions malgré `max_retries=2` |
-| `api-key`, `x-amz-security-token`, `cookie` masqués (liste du code) | **NON VÉRIFIÉ** | lus dans le code, non exercés |
-| Version async (`AsyncResponseBody`) | **NON VÉRIFIÉ** | seul le client sync est testé |
-
-**Verdict : PASS** — les deux correctifs sont reproduits en A/B sur les chemins concernés ; la limite du masquage (liste fixe) est documentée ci-dessus.
+**Verdict : PASS** — le correctif de blocage et la dérivation des ids sont reproduits en A/B ; deux limites pratiques sont documentées (`HumanMessage` déjà identifiés, run_id réutilisé).
 
 ---
 
@@ -272,33 +383,32 @@ anthropic 2.18.0 | requetes recues: 1
 
 | Élément | Version / date (registre) | Pourquoi pas testé | Statut |
 |---|---|---|---|
-| Claude Code 2.1.339 — fin annoncée du contrôle de sécurité intégré du mode auto (avertissements pour les sessions directes ou via passerelle) | 2.1.339 / 2026-12-07 | annonce sans date de fin dans le CHANGELOG ; à suivre, touche le choix du mode auto dans mes routines (sujet 1) | NON TESTÉ |
-| deepagents | 0.7.46 / 2026-12-07T00:36Z (0.7.45 : 2026-12-06) | correctifs d'exclusion de middleware ; quota de 3 tests atteint | NON TESTÉ |
-| langchain-core | 1.9.2 / 2026-12-07T02:05Z | notes non lues | NON TESTÉ |
-| claude-agent-sdk (Python) | 0.2.190 / 2026-12-04T20:31Z | notes non lues ; le SDK TS couvre le même sujet | NON TESTÉ |
-| OpenAI Codex CLI | 0.174.0 / 2026-12-04T02:12Z | concurrent (sujet 5) ; notes non lues | NON TESTÉ |
-| @langchain/langgraph (JS) | 1.7.7 / 2026-12-03T03:52Z | notes non lues ; j'utilise la version Python | NON TESTÉ |
+| Claude Code 2.1.340 — runner auto-hébergé : sessions sur le fournisseur cloud de `managed-settings.json` (changement cassant) ; `lockedEffortLevel` ; passerelle `managed.require_loaded_settings` | 2.1.340 / 2026-12-08 | demande une infra d'entreprise (runner, passerelle, réglages gérés) ; à lire avant toute mise à jour d'un runner auto-hébergé (sujets 1 et 3) | NON TESTÉ |
+| Claude Agent SDK TS — passage à MCP SDK v2 (`@modelcontextprotocol/server` `^2.3.0`) annoncé | ≥ 7 jours après 0.3.340 (2026-12-08) | pas encore publié ; touche tout harnais qui utilise `createSdkMcpServer().instance` (sujet 1) | NON TESTÉ |
+| pydantic-ai | 2.80.0 / 2026-12-09T01:14Z | notes non lues ; quota de 3 tests atteint | NON TESTÉ |
+| OpenAI Codex CLI | 0.175.0 / 2026-12-09T02:00Z | concurrent (sujet 5) ; notes non lues | NON TESTÉ |
+| langsmith | 0.16.10 / 2026-12-08T10:15Z | observabilité (sujet 3) ; notes non lues | NON TESTÉ |
 
 ## Limites
 
 - **Pas de GPU** : aucun test de performance ; le sujet 7 (inférence) n'a rien donné de testable ce run.
-- **Pas de vraie API** : tous les tests passent par un faux endpoint local. Le cas « contrôle du mode auto qui échoue ou expire » (SDK TS) n'est pas reproductible ainsi : NON VÉRIFIÉ.
-- **SDK TS** : seul le chemin `no_check_in_session` est exercé ; les règles deny du mode auto ne sont pas testées.
-- **Claude Code** : une seule variable numérique testée ; les autres correctifs (tâches planifiées `*/11`, worktrees, etc.) non testés.
-- **anthropic** : client async non testé ; masquage seulement pour les en-têtes passés en `extra_headers`.
-- Versions 0.3.338 / 2.1.338 citées par le CHANGELOG du SDK TS absentes de `npm view … time` : NON VÉRIFIÉ.
+- **Pas de vraie API** : Claude Code et le SDK TS ne parlent qu'à un faux endpoint local. Le comportement du vrai modèle face au refus de `mv` (nouvelle tentative, contournement par `cp` + `rm`) n'est pas testé.
+- **Claude Code** : `/status` (interactif) et l'avertissement de transcript non enregistré : NON VÉRIFIÉ, condition de déclenchement non trouvée. Le reste du très long CHANGELOG 2.1.340 n'est pas testé.
+- **SDK TS** : `CLAUDE_CODE_ENABLE_BG_SHELL_PRESSURE_REAP` non testé (pression mémoire non simulée).
+- **LangGraph** : `stream_mode="messages"` et `stream_events(version="v3")` ne sont pas exercés dans le test de blocage ; `astream` n'est pas testé (la PR le dit non affecté).
+- **Accès** : l'API GitHub est refusée pour les dépôts LangGraph et pydantic-ai dans cette session. Les notes des PR LangGraph ont été lues via un outil de résumé, sans le texte exact.
 
 ## Sources
 
-- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — 0.3.339, npm 2026-12-07T19:44:32Z
-- https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.339 — 2026-12-07
-- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — 2.1.339, npm 2026-12-07T19:41:41Z
-- https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.339 — 2026-12-07
-- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — 2.18.0 (2026-12-07)
-- https://pypi.org/project/anthropic/2.18.0/ — 2026-12-07T18:37:03Z
-- https://github.com/langchain-ai/deepagents/blob/main/libs/deepagents/CHANGELOG.md — 0.7.46 (2026-12-07)
-- https://pypi.org/project/langchain-core/1.9.2/ — 2026-12-07
-- https://pypi.org/project/claude-agent-sdk/0.2.190/ — 2026-12-04
-- https://www.npmjs.com/package/@openai/codex/v/0.174.0 — 2026-12-04
-- https://www.npmjs.com/package/@langchain/langgraph/v/1.7.7 — 2026-12-03
-- https://github.com/NousResearch/hermes-agent (tags, dernier v0.23.6) — vérifié le 2026-12-08
+- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — 2.1.340, npm 2026-12-08T20:08:00Z
+- https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.340 — 2026-12-08
+- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — 0.3.340, npm 2026-12-08T20:09:49Z
+- https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.340 — 2026-12-08
+- https://github.com/langchain-ai/langgraph/releases/tag/1.3.0 — 2026-12-08 22:33 UTC
+- https://pypi.org/project/langgraph/1.3.0/ — 2026-12-08T22:33:03Z
+- https://github.com/langchain-ai/langgraph/pull/10018 — fusionnée le 2026-12-04 (selon la page)
+- https://github.com/langchain-ai/langgraph/pull/9991 — fusionnée le 2026-12-02 (selon la page)
+- https://pypi.org/project/pydantic-ai/2.80.0/ — 2026-12-09
+- https://www.npmjs.com/package/@openai/codex/v/0.175.0 — 2026-12-09
+- https://pypi.org/project/langsmith/0.16.10/ — 2026-12-08
+- https://github.com/NousResearch/hermes-agent (tags, dernier v0.23.6) — vérifié le 2026-12-09
