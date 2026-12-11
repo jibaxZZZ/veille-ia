@@ -1,359 +1,383 @@
-# Veille IA — 2026-12-10
+# Veille IA — 2026-12-11
 
 ## TL;DR
 
-- **Run du 2026-12-10** (fenêtre du 2026-12-03 au 2026-12-10) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, hors réseau, sans vraie API.
-- **Claude Code 2.1.341 : PASS.** `customHeadersHelper` ajoute bien ses en-têtes aux requêtes modèle, ce que 2.1.340 ignore. Il passe avant `ANTHROPIC_CUSTOM_HEADERS`. Un helper en échec ou au JSON invalide n'arrête rien : un avertissement s'affiche, la requête part sans l'en-tête et le code de sortie reste 0. Un helper déclaré dans `<projet>/.claude/settings.json` n'a jamais été appelé, que le projet soit marqué approuvé ou non, et sans avertissement. `claude -p '/compact'` affiche maintenant l'erreur au lieu d'une ligne vide.
-- **Claude Agent SDK TypeScript 0.3.341 : PASS.** Un agent invalide dans `agents` faisait disparaître tous les agents en 0.3.340, sans aucun signal. En 0.3.341, les agents valides se chargent et un message système `informational` de niveau `warning` nomme le champ fautif (4 variantes sur 4).
-- **FastMCP 4.2.8 : PASS.** Un proxy `create_proxy(..., auth=...)` ne transmet plus le jeton du client au backend (4.2.7 le transmettait). Sans `auth`, le jeton passe toujours, et des `headers=` sur le transport backend restent utilisés.
+- **Run du 2026-12-11** (fenêtre du 2026-12-04 au 2026-12-11) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre une version précédente, hors réseau, sans vraie API.
+- **Claude Code 2.1.345 : PASS.** `claude purge` ne dit plus « Purged » quand un lien symbolique l'empêche d'effacer : sortie 1 et liste de ce qui reste. En 2.1.341, il annonçait le succès et laissait le transcript. Les hooks PreToolUse, PostToolUse et Stop reçoivent maintenant `model` et `context_window.context_window_size`.
+- **Claude Agent SDK TypeScript 0.3.345 : PASS.** `settingsDelivery: 'initialize'` retire les réglages inline (et leur `env`) de la ligne de commande, et ils restent appliqués. Avec une CLI 2.1.326, le lancement s'arrête net (option inconnue). Laisser l'option vide émet un `DeprecationWarning`. Le runtime 0.3.341 acceptait déjà l'option, mais sans type.
+- **deepagents 0.7.49 : PASS.** `grep(ignore_case=True)` marche avec ripgrep et sans (accents compris), le motif reste littéral, et un backend ancien sans l'option est cherché en tenant compte de la casse, avec un message dans le log.
 - Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-10/<élément>/` (`cc`, `sdk`, `fm`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code de sortie du programme testé est affiché à part (`cli_exit=…`, `node_exit=…`).
-- **Machine** : Linux x86_64, Node v22.23.5, uv, Python 3.12.3 dans les venvs FastMCP (`uv venv -p 3.12`), Python 3 système (`python3 -I`) pour les faux serveurs. Pas de GPU.
-- **Isolation** : la CLI et le SDK tournent sous `env -i HOME=<répertoire temporaire> PATH=…`, avec un faux endpoint `/v1/messages` local. Les processus FastMCP tournent sous `env -i` avec `python -I`. Aucune variable d'environnement de la machine n'est lue. Les clés et jetons (`fausse-cle-test`, `jeton-client-factice`, `jeton-backend-factice`, `jeton-factice-N`) sont des chaînes factices.
-- **Détection** : versions et dates tirées des registres officiels (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags` pour Hermes). Les notes viennent des `CHANGELOG.md` officiels (`raw.githubusercontent.com`) et du changelog FastMCP (`docs/changelog.mdx` du dépôt). L'API GitHub est refusée pour les dépôts LangGraph et FastMCP dans cette session.
-- **Sélection** : `customHeadersHelper` touche directement les harnais derrière une passerelle à jetons courts (sujets 1 et 3). Le correctif `agents` du SDK TS touche les subagents déclarés en code (sujet 1). Le proxy FastMCP authentifié touche la sécurité des connecteurs MCP (sujets 3 et 4). Hermes Agent : aucun nouveau tag depuis v0.23.6 (déjà testé). Les éléments écartés sont au Radar.
-- **B5** : aucun des trois n'est dans `tested.md` à ces versions.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-10/`](scripts-2026-12-10/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-10/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-10/<élément>/scripts/`, puis crée `logs/` (et `proj/` pour `cc` et `sdk`). Installations : voir « Prérequis » de chaque test.
-- **Durée** : installations lancées à 02:08 UTC, derniers tests vers 02:11 UTC (`date -u`), plus deux témoins ajoutés après la 1re notation du grader. Bien sous les limites de 10 minutes par test et de 45 minutes au total.
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-11/<élément>/` (`cc`, `sdk`, `da`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"`. Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code de sortie du programme testé est affiché à part (`cli_exit=…`, `node_exit=…`, `tsc_exit=…`).
+- **Machine** : Linux x86_64, Node v22 (`/opt/node22/bin`), Python 3.12 dans les venvs deepagents (`uv venv -p 3.12`), Python 3 système (`python3 -I`) pour les faux serveurs, ripgrep dans `/usr/bin/rg`. Pas de GPU.
+- **Isolation** : la CLI et le SDK tournent sous `env -i HOME=<répertoire temporaire> PATH=…`, avec un faux endpoint `/v1/messages` local. Aucune variable d'environnement de la machine n'est lue. `fausse-cle-test` et `valeur-factice-123` sont des chaînes factices.
+- **Détection** : versions et dates tirées des registres (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags` pour Hermes Agent). Les notes viennent des `CHANGELOG.md` officiels (`raw.githubusercontent.com`). L'API GitHub est refusée pour les dépôts LangGraph et deepagents dans cette session, et les pages HTML des releases GitHub renvoient 403 : les notes de LangGraph 1.3.1/1.3.2 n'ont pas pu être lues.
+- **Sélection** : la purge et les champs de hooks de Claude Code touchent l'hygiène des données et les harnais (sujets 1 et 3). `settingsDelivery` touche la fuite de secrets d'un harnais SDK (sujets 1 et 3). `ignore_case` de deepagents touche les outils fichiers d'un agent LangGraph (sujets 2 et 3). Hermes Agent : aucun nouveau tag depuis v0.23.6 (déjà testé).
+- **B5** : aucun des trois n'est dans `tested.md` à ces versions (dernières lignes : Claude Code 2.1.341, SDK TS 0.3.341, deepagents 0.7.44).
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-11/`](scripts-2026-12-11/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-11/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-11/<élément>/scripts/`, puis crée `logs/` et `proj/`. Installations : voir « Prérequis » de chaque test.
+- **Durée** : installations lancées à 02:11 UTC, derniers tests vers 02:17 UTC selon `date -u` et les dates des journaux (horloge de la machine, NON VÉRIFIÉ face à une horloge externe). Bien sous les limites de 10 minutes par test et de 45 minutes au total.
 
 ---
 
 ## Tests
 
-### 1. Claude Code 2.1.341 — `customHeadersHelper`, erreur de `/compact` en `-p`
+### 1. Claude Code 2.1.345 : `claude purge` face aux liens symboliques, nouveaux champs des hooks
 
-- **Sujet** : 1 (Claude Code) et 3 (harnais). **Ce que ça change pour moi** : derrière une passerelle à jeton court, un script peut fournir l'en-tête à chaque lancement, sans jeton figé dans `ANTHROPIC_CUSTOM_HEADERS`. Mais si le script échoue, la routine continue sans l'en-tête et sort en 0 : il faut surveiller la ligne `customHeadersHelper failed` ou les 401 côté passerelle. **Effort** : ~30 min pour écrire le helper et une alerte.
-- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section `2.1.341` : « Added `customHeadersHelper`, a setting for a command that adds HTTP headers to model requests, for gateways that need a short-lived token » ; « Fixed `claude -p` printing a blank line, instead of the error, when a built-in command such as `/compact` fails ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.341 publiée le 2026-12-09T18:20:46Z (2.1.340 : 2026-12-08T20:08:00Z). La page https://code.claude.com/docs/en/settings.md ne mentionne pas encore `customHeadersHelper` (grep à 0 occurrence le 2026-12-10).
-- **Prérequis** : `npm install @anthropic-ai/claude-code@2.1.340` et `@2.1.341` dans `/tmp/veille-work-2026-12-10/cc/v<v>/`. `scripts/mock_hdr.py` : faux `/v1/messages` sur le port 18991, qui consigne les en-têtes `x-gw*` de chaque POST et répond `FIN-DU-MOCK`. `scripts/helper.sh` : faux helper qui compte ses appels et, selon `HMODE`, imprime `{"X-Gw-Token": "jeton-factice-N"}` (`ok`), sort en 1 (`fail`) ou imprime du texte non JSON (`badjson`). `scripts/case.sh` écrit `USERSETTINGS` dans `~/.claude/settings.json` ou `PROJSETTINGS` dans `<projet>/.claude/settings.json`, puis lance `claude -p`.
+- **Sujet** : 1 (Claude Code) et 3 (harnais). **Ce que ça change pour moi** : un script de nettoyage qui appelle `claude purge` peut se fier au code de sortie, alors qu'avant un `~/.claude/projects` lié (dotfiles, disque partagé) laissait les transcripts en place derrière un « Purged ». Un hook peut aussi adapter sa décision au modèle et à la taille de contexte sans deviner. **Effort** : ~15 min pour tester le code de sortie dans le script de nettoyage ; ~30 min pour un hook qui lit `model`.
+- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section `2.1.345` : « Fixed `claude purge` reporting success while leaving data behind when `~/.claude/projects`, or a project's folder in it, is a symlink; it now exits with status 1 and lists what to delete by hand » ; « Added `model` and `context_window.context_window_size` to what tool, permission and Stop hooks receive ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.345 publiée le 2026-12-10T19:01:30Z (2.1.341 : 2026-12-09T18:20:46Z ; pas de 2.1.342 à 2.1.344 sur npm).
+- **Prérequis** : `npm install @anthropic-ai/claude-code@2.1.341` et `@2.1.345` dans `/tmp/veille-work-2026-12-11/cc/v<v>/`.
+  - `scripts/purge.sh` crée un HOME isolé, un transcript factice pour le projet `/tmp/veille-work-2026-12-11/cc/proj/pp` et une entrée dans `~/.claude.json`, puis lance `claude purge`. `MODE=plain` : dossiers normaux. `MODE=linkdir` : `~/.claude/projects` est un lien vers un dossier `cible`. `MODE=linkproj` : seul le dossier du projet est un lien. Ensuite il compte les transcripts restés dans `cible`, les liens restants et l'entrée dans `~/.claude.json`. Les lignes de sortie sont coupées à 200 caractères.
+  - `scripts/hookcase.sh` déclare des hooks PreToolUse, PostToolUse et Stop qui enregistrent leur entrée JSON (`scripts/hook.sh`). `scripts/mock_tool.py` (port 18992) répond d'abord un `tool_use` Bash `echo hook-test`, puis du texte.
 
-Helper dans les réglages utilisateur, A/B :
+Purge d'un projet dont le dossier est un lien, A/B (lignes de plan filtrées par `grep -v`, filtre complet dans la commande) :
 
 ```
-$ cd /tmp/veille-work-2026-12-10/cc && HMODE=ok USERSETTINGS='{"customHeadersHelper":"/tmp/veille-work-2026-12-10/cc/scripts/helper.sh"}' scripts/case.sh 2.1.340 -p --model claude-opus-4-8 'bonjour'
+$ cd /tmp/veille-work-2026-12-11/cc && MODE=linkproj scripts/purge.sh 2.1.341 /tmp/veille-work-2026-12-11/cc/proj/pp -y | grep -vE '^\s*$|backups/|Purging deletes|config:|project entry|trust, history|Purge plan|dir:|^  *project transcripts|^  *all project'
+[exit=0]
+Deleted:
+Purged 2 items for /tmp/veille-work-2026-12-11/cc/proj/pp.
+cli_exit=0
+--- restant: transcripts_dans_cible=1 transcripts_sous_projects_hors_lien=0 liens_restants=0 entree_claude_json=0
+
+$ cd /tmp/veille-work-2026-12-11/cc && MODE=linkproj scripts/purge.sh 2.1.345 /tmp/veille-work-2026-12-11/cc/proj/pp -y | grep -vE '^\s*$|backups/|Purging deletes|config:|project entry|trust, history|Purge plan|dir:|^  *project transcripts|^  *all project'
+[exit=0]
+Deleted:
+Couldn't delete 1 item:
+    ~/.claude/projects/-tmp-veille-work-2026-12-11-cc-proj-pp is a link, so it was left. Another project may use the folder behind it. Delete only what this project saved there, then remove the link i
+Saved the session ids and folder names of what's left, with this project's path, in ~/.claude/state/deleted-transcripts so that the next purge can find them.
+cli_exit=1
+--- restant: transcripts_dans_cible=1 transcripts_sous_projects_hors_lien=0 liens_restants=1 entree_claude_json=0
+```
+
+En 2.1.341, le lien a été supprimé, le transcript est resté dans la cible et la sortie annonce `Purged 2 items` avec le code 0.
+
+`--all` quand `~/.claude/projects` est lui-même un lien, A/B :
+
+```
+$ cd /tmp/veille-work-2026-12-11/cc && MODE=linkdir scripts/purge.sh 2.1.341 --all -y | grep -vE '^\s*$|backups/|Purging deletes|config:|project entry|trust, history|Purge plan|dir:|^  *project transcripts|^  *all project'
+[exit=0]
+Deleted:
+Purged 2 items across all projects.
+cli_exit=0
+--- restant: transcripts_dans_cible=1 transcripts_sous_projects_hors_lien=0 liens_restants=0 entree_claude_json=0
+
+$ cd /tmp/veille-work-2026-12-11/cc && MODE=linkdir scripts/purge.sh 2.1.345 --all -y | grep -vE '^\s*$|backups/|Purging deletes|config:|project entry|trust, history|Purge plan|dir:|^  *project transcripts|^  *all project'
+[exit=0]
+Deleted:
+Couldn't delete 1 item:
+    ~/.claude/projects is a link, so it was left. Delete what Claude Code saved behind it, then remove the link if this message stays.
+cli_exit=1
+--- restant: transcripts_dans_cible=1 transcripts_sous_projects_hors_lien=0 liens_restants=1 entree_claude_json=0
+```
+
+Témoin sans lien (`MODE=plain`, `--all`) : `Purged 2 items across all projects.`, `cli_exit=0`, `transcripts_dans_cible=0 … liens_restants=0 entree_claude_json=0` dans les deux versions (journal `logs/purge2.log`).
+
+Constat hors changelog : avec `~/.claude/projects` lié et un **chemin de projet** (sans `--all`), les deux versions effacent bien le transcript à travers le lien (le lien `projects` reste) et sortent en 0 :
+
+```
+$ cd /tmp/veille-work-2026-12-11/cc && MODE=linkdir scripts/purge.sh 2.1.341 /tmp/veille-work-2026-12-11/cc/proj/pp -y | grep -vE '^\s*$|backups/|Purging deletes|config:|project entry|trust, history|Purge plan|dir:|^  *project transcripts|^  *all project'
+[exit=0]
+Deleted:
+Purged 2 items for /tmp/veille-work-2026-12-11/cc/proj/pp.
+cli_exit=0
+--- restant: transcripts_dans_cible=0 transcripts_sous_projects_hors_lien=0 liens_restants=1 entree_claude_json=0
+
+$ cd /tmp/veille-work-2026-12-11/cc && MODE=linkdir scripts/purge.sh 2.1.345 /tmp/veille-work-2026-12-11/cc/proj/pp -y | grep -vE '^\s*$|backups/|Purging deletes|config:|project entry|trust, history|Purge plan|dir:|^  *project transcripts|^  *all project'
+[exit=0]
+Deleted:
+Purged 2 items for /tmp/veille-work-2026-12-11/cc/proj/pp.
+cli_exit=0
+--- restant: transcripts_dans_cible=0 transcripts_sous_projects_hors_lien=0 liens_restants=1 entree_claude_json=0
+```
+
+Champs reçus par les hooks, A/B puis deux autres modèles en 2.1.345 :
+
+```
+$ cd /tmp/veille-work-2026-12-11/cc && scripts/hookcase.sh 2.1.341 claude-opus-4-8
 [exit=0]
 FIN-DU-MOCK
 cli_exit=0
-appels helper: 0
 --- requetes faux serveur:
-POST /v1/messages x-gw={}
+POST model=claude-opus-4-8 -> tool_use Bash
+POST model=claude-opus-4-8 -> texte
+--- entrees de hooks:
+PreToolUse model= "<absent>" context_window= "<absent>"
+PostToolUse model= "<absent>" context_window= "<absent>"
+Stop model= "<absent>" context_window= "<absent>"
 
-$ cd /tmp/veille-work-2026-12-10/cc && HMODE=ok USERSETTINGS='{"customHeadersHelper":"/tmp/veille-work-2026-12-10/cc/scripts/helper.sh"}' scripts/case.sh 2.1.341 -p --model claude-opus-4-8 'bonjour'
+$ cd /tmp/veille-work-2026-12-11/cc && scripts/hookcase.sh 2.1.345 claude-opus-4-8
 [exit=0]
 FIN-DU-MOCK
 cli_exit=0
-appels helper: 1
 --- requetes faux serveur:
-POST /v1/messages x-gw={"x-gw-token": "jeton-factice-1"}
-```
+POST model=claude-opus-4-8 -> tool_use Bash
+POST model=claude-opus-4-8 -> texte
+--- entrees de hooks:
+PreToolUse model= "claude-opus-4-8" context_window= {"context_window_size": 1000000}
+PostToolUse model= "claude-opus-4-8" context_window= {"context_window_size": 1000000}
+Stop model= "claude-opus-4-8" context_window= {"context_window_size": 1000000}
 
-Cas limites sur 2.1.341 : helper en échec, JSON invalide, en-tête aussi fourni par `ANTHROPIC_CUSTOM_HEADERS` :
-
-```
-$ cd /tmp/veille-work-2026-12-10/cc && HMODE=fail USERSETTINGS='{"customHeadersHelper":"/tmp/veille-work-2026-12-10/cc/scripts/helper.sh"}' scripts/case.sh 2.1.341 -p --model claude-opus-4-8 'bonjour'
-[exit=0]
-customHeadersHelper failed: exited 1: erreur volontaire
-FIN-DU-MOCK
-cli_exit=0
-appels helper: 1
---- requetes faux serveur:
-POST /v1/messages x-gw={}
-
-$ cd /tmp/veille-work-2026-12-10/cc && HMODE=badjson USERSETTINGS='{"customHeadersHelper":"/tmp/veille-work-2026-12-10/cc/scripts/helper.sh"}' scripts/case.sh 2.1.341 -p --model claude-opus-4-8 'bonjour'
-[exit=0]
-customHeadersHelper failed: customHeadersHelper did not return valid JSON
-FIN-DU-MOCK
-cli_exit=0
-appels helper: 1
---- requetes faux serveur:
-POST /v1/messages x-gw={}
-
-$ cd /tmp/veille-work-2026-12-10/cc && HMODE=ok USERSETTINGS='{"customHeadersHelper":"/tmp/veille-work-2026-12-10/cc/scripts/helper.sh"}' ENVX='ANTHROPIC_CUSTOM_HEADERS=X-Gw-Token:statique' scripts/case.sh 2.1.341 -p --model claude-opus-4-8 'bonjour'
+$ cd /tmp/veille-work-2026-12-11/cc && scripts/hookcase.sh 2.1.345 'claude-sonnet-4-6[1m]'
 [exit=0]
 FIN-DU-MOCK
 cli_exit=0
-appels helper: 1
 --- requetes faux serveur:
-POST /v1/messages x-gw={"x-gw-token": "jeton-factice-1"}
-```
+POST model=claude-sonnet-4-6 -> tool_use Bash
+POST model=claude-sonnet-4-6 -> texte
+--- entrees de hooks:
+PreToolUse model= "claude-sonnet-4-6[1m]" context_window= {"context_window_size": 1000000}
+PostToolUse model= "claude-sonnet-4-6[1m]" context_window= {"context_window_size": 1000000}
+Stop model= "claude-sonnet-4-6[1m]" context_window= {"context_window_size": 1000000}
 
-Helper dans les réglages d'un projet, d'abord jamais approuvé (cas d'un dépôt cloné non fiable), puis marqué approuvé (`TRUST=1` écrit `projects["<projet>"].hasTrustDialogAccepted: true` dans `~/.claude.json`) :
-
-```
-$ cd /tmp/veille-work-2026-12-10/cc && HMODE=ok PROJSETTINGS='{"customHeadersHelper":"/tmp/veille-work-2026-12-10/cc/scripts/helper.sh"}' scripts/case.sh 2.1.341 -p --model claude-opus-4-8 'bonjour'
+$ cd /tmp/veille-work-2026-12-11/cc && scripts/hookcase.sh 2.1.345 claude-haiku-4-5 | sed -n '/entrees/,$p'
 [exit=0]
-FIN-DU-MOCK
-cli_exit=0
-appels helper: 0
---- requetes faux serveur:
-POST /v1/messages x-gw={}
-
-$ cd /tmp/veille-work-2026-12-10/cc && TRUST=1 HMODE=ok PROJSETTINGS='{"customHeadersHelper":"/tmp/veille-work-2026-12-10/cc/scripts/helper.sh"}' scripts/case.sh 2.1.341 -p --model claude-opus-4-8 'bonjour'
-[exit=0]
-FIN-DU-MOCK
-cli_exit=0
-appels helper: 0
---- requetes faux serveur:
-POST /v1/messages x-gw={}
+--- entrees de hooks:
+PreToolUse model= "claude-haiku-4-5" context_window= {"context_window_size": 200000}
+PostToolUse model= "claude-haiku-4-5" context_window= {"context_window_size": 200000}
+Stop model= "claude-haiku-4-5" context_window= {"context_window_size": 200000}
 ```
 
-Témoin : `ANTHROPIC_CUSTOM_HEADERS` seul, sans helper, sur 2.1.341 :
+(Premier essai de `hookcase.sh` raté : le prompt placé après `--allowedTools Bash` a été lu comme valeur de l'option, `cli_exit=1`. Corrigé en ajoutant `--` avant le prompt.)
 
-```
-$ cd /tmp/veille-work-2026-12-10/cc && ENVX='ANTHROPIC_CUSTOM_HEADERS=X-Gw-Token:statique' scripts/case.sh 2.1.341 -p --model claude-opus-4-8 'bonjour'
-[exit=0]
-FIN-DU-MOCK
-cli_exit=0
-appels helper: 0
---- requetes faux serveur:
-POST /v1/messages x-gw={"x-gw-token": "statique"}
-```
-
-`/compact` sans conversation en `-p`, A/B :
-
-```
-$ cd /tmp/veille-work-2026-12-10/cc && scripts/case.sh 2.1.340 -p --model claude-opus-4-8 '/compact'
-[exit=0]
-
-cli_exit=0
-appels helper: 0
---- requetes faux serveur:
-
-$ cd /tmp/veille-work-2026-12-10/cc && scripts/case.sh 2.1.341 -p --model claude-opus-4-8 '/compact'
-[exit=0]
-Error: No messages to compact
-cli_exit=0
-appels helper: 0
---- requetes faux serveur:
-```
-
-Tentative sur le correctif `defaultMode` au premier niveau, sans résultat exploitable :
-
-```
-$ cd /tmp/veille-work-2026-12-10/cc && USERSETTINGS='{"defaultMode":"default"}' scripts/case.sh 2.1.341 -p --output-format stream-json --verbose --model claude-opus-4-8 'bonjour' | grep -oE '"permissionMode":"[a-zA-Z]+"|cli_exit=.*' | sort | uniq -c
-[exit=0]
-      1 cli_exit=0
-```
-
-(Même sortie en 2.1.340. `case.sh` coupe chaque ligne à 300 caractères, donc le champ `permissionMode` du message init est perdu. Le test ne dit rien.)
-
-| Affirmation (CHANGELOG 2.1.341) | Étiquette | Preuve |
+| Affirmation (CHANGELOG 2.1.345) | Étiquette | Preuve |
 |---|---|---|
-| `customHeadersHelper` ajoute des en-têtes HTTP aux requêtes modèle | **VÉRIFIÉ** | `x-gw-token: jeton-factice-1` reçu en 2.1.341, rien en 2.1.340, helper appelé une fois |
-| Usage pour un « short-lived token » : rafraîchissement du jeton en cours de session | **NON VÉRIFIÉ** | une seule requête modèle par run ; fréquence d'appel du helper sur une longue session non mesurée, non documentée |
-| Priorité du helper sur `ANTHROPIC_CUSTOM_HEADERS` pour un même en-tête (non documentée) | **VÉRIFIÉ** (constat) | seul, `ANTHROPIC_CUSTOM_HEADERS` donne `statique` ; avec le helper, `jeton-factice-1` |
-| Helper déclaré dans les réglages de projet (non documenté) | constat | 0 appel, projet approuvé ou non ; cause non établie (portée du réglage ou marquage d'approbation non reconnu) : **NON VÉRIFIÉ** |
-| Comportement en cas d'échec du helper (non documenté) | constat | avertissement sur la sortie, requête envoyée sans l'en-tête, `cli_exit=0` (échec et JSON invalide) |
-| `claude -p` affiche l'erreur d'une commande intégrée comme `/compact` au lieu d'une ligne vide | **VÉRIFIÉ** | ligne vide en 2.1.340, `Error: No messages to compact` en 2.1.341 ; code de sortie 0 dans les deux cas |
-| Sessions qui démarraient en mode auto avec `"defaultMode": "default"` au premier niveau | **NON VÉRIFIÉ** | test raté (sortie tronquée), voir ci-dessus |
+| `claude purge` ne signale plus un succès quand le dossier d'un projet est un lien ; sortie 1 et liste | **VÉRIFIÉ** | 2.1.341 : `Purged 2 items`, code 0, transcript resté ; 2.1.345 : `Couldn't delete 1 item`, chemin listé, code 1 |
+| Même chose quand `~/.claude/projects` est un lien | **VÉRIFIÉ** (avec `--all`) | 2.1.341 : succès annoncé, transcript resté ; 2.1.345 : code 1, `~/.claude/projects is a link` |
+| Même cas, purge d'un seul projet par son chemin | constat | aucune perte en 2.1.341 ni en 2.1.345 : le transcript est effacé à travers le lien, code 0 |
+| Hooks d'outil et Stop reçoivent `model` et `context_window.context_window_size` | **VÉRIFIÉ** | absents en 2.1.341 ; présents en 2.1.345 sur PreToolUse, PostToolUse et Stop (1 000 000 pour opus-4-8 et sonnet `[1m]`, 200 000 pour haiku-4-5) |
+| Valeur de `model` (non documentée) | constat | le hook reçoit le nom demandé avec le suffixe `[1m]` (`claude-sonnet-4-6[1m]`), alors que la requête API part sans suffixe |
+| Hooks de permission (`PermissionRequest`) reçoivent ces champs | **NON VÉRIFIÉ** | aucune demande de permission déclenchée (`--allowedTools Bash`) |
 
-**Verdict : PASS** — le helper fonctionne en A/B depuis les réglages utilisateur et l'emporte sur `ANTHROPIC_CUSTOM_HEADERS` ; il n'a pas été appelé depuis les réglages de projet ; son échec est silencieux pour le code de sortie, ce qu'il faut surveiller.
+**Verdict : PASS.** Les deux changements testés se comportent comme annoncé, avec un écart net contre 2.1.341.
 
-### 2. Claude Agent SDK TypeScript 0.3.341 — un agent invalide ne vide plus la liste
+### 2. Claude Agent SDK TypeScript 0.3.345 : `settingsDelivery: 'initialize'`
 
-- **Sujet** : 1 (Agent SDK, subagents). **Ce que ça change pour moi** : avant, une faute de frappe dans un seul agent déclaré en code supprimait tous mes subagents sans erreur, et la routine tournait sans eux. Maintenant les autres se chargent et je peux bloquer sur le message système `informational` de niveau `warning`. **Effort** : ~20 min pour monter le SDK et faire échouer le harnais sur ce message.
-- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section `0.3.341` : « Fixed one invalid definition in the `agents` option silently dropping every agent; valid agents now load, and a warning lists the problems ». Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.341 publiée le 2026-12-09T18:21:44Z (0.3.340 : 2026-12-08T20:09:49Z).
-- **Prérequis** : `npm install @anthropic-ai/claude-agent-sdk@0.3.340 zod` et `@0.3.341 zod` dans `/tmp/veille-work-2026-12-10/sdk/v<v>/`. `scripts/mock_hdr.py` (le même faux endpoint) sur le port 18992. `scripts/agents.mjs` lance `query()` avec `agents = { bon: valide, mauvais: <variante BAD> }` et `settingSources: []`, puis affiche les agents du message `init`, les autres messages système et les lignes stderr (callback `stderr`). `scripts/case.sh <version>` l'enveloppe.
-
-Témoin sans agent invalide, puis agent sans `prompt`, A/B :
+- **Sujet** : 1 (Agent SDK) et 3 (harnais : secrets). **Ce que ça change pour moi** : un harnais qui passe des `settings` inline avec un `env` (jetons de passerelle, clés) les expose dans `ps` à tout utilisateur de la machine. Avec `'initialize'`, ils ne sont plus dans `argv`, mais il faut une CLI ≥ 2.1.327, sinon le lancement échoue. **Effort** : ~10 min (une option, plus un contrôle de la version de la CLI).
+- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section `0.3.345` : « Added `settingsDelivery: 'initialize'`, which sends inline `settings` and `sandbox` to Claude Code once it has started, and not on its command line; needs Claude Code 2.1.327 or newer » ; « Deprecated leaving `settingsDelivery` unset ». Doc de l'option : commentaire JSDoc de `settingsDelivery` dans `sdk.d.ts` du paquet 0.3.345 (« an older one exits at startup with an unknown-option error » ; « an app that sets `pathToClaudeCodeExecutable` … with inline `settings` … and this option unset gets one `DeprecationWarning` per process »). Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.345 publiée le 2026-12-10T19:03:29Z (0.3.341 : 2026-12-09T18:21:44Z).
+- **Prérequis** : `npm install @anthropic-ai/claude-agent-sdk@0.3.341` et `@0.3.345` dans `/tmp/veille-work-2026-12-11/sdk/v<v>/`. CLI réelles : celles du test 1 (2.1.341, 2.1.345) et `@anthropic-ai/claude-code@2.1.326` (antérieure à 2.1.327) dans `cc/v2.1.326/`. `typescript@5.9.3` dans `sdk/tsc/`.
+  - `scripts/settings.mjs` lance `query()` avec `settings: { permissions: { deny: ["Bash"] }, env: { VEILLE_FAUX_SECRET: "valeur-factice-123" } }`, `allowedTools: ["Bash"]` et `pathToClaudeCodeExecutable` sur `scripts/wrap.sh`.
+  - `wrap.sh` écrit ses arguments dans un fichier puis lance la vraie CLI.
+  - `scripts/case.sh <sdk> <cli>` compte `--settings` et la valeur factice dans `argv`. `scripts/mock_tool.py` est sur le port 18993.
+  - Indicateur d'application des réglages : si la règle `deny: ["Bash"]` est lue, Bash disparaît des outils (`init tools contient Bash: false`) et le faux serveur ne voit pas Bash. `NODENY=1` vide la règle (témoin).
 
 ```
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=aucun scripts/case.sh 0.3.340
+$ cd /tmp/veille-work-2026-12-11/sdk && DELIV=unset scripts/case.sh 0.3.345 2.1.345
 [exit=0]
-init agents: ["bon","claude","Explore","general-purpose","Plan","statusline-setup"]
+(node:1983) [CLAUDE_SDK_SETTINGS_ARGV_DEPRECATED] DeprecationWarning: This app starts its own Claude Code (pathToClaudeCodeExecutable or spawnClaudeCodeProcess) and doesn't set settingsDelivery, so its inline settings or sandbox option go on Claude Code's comm
+(Use `node --trace-deprecation ...` to show where the warning was created)
+node warning: DeprecationWarning This app starts its own Claude Code (pathToClaudeCodeExecutable or spawnClaudeCodeProcess) and doesn't set settingsDelivery, so its inline settings or sandbox option go on Claude Code's command line, where other users of
+init tools contient Bash: false
 result: success is_error= false
 query() a leve: non
 node_exit=0
-requetes: 1
+--- requetes faux serveur:
+POST model=claude-opus-4-8 -> texte
+--- argv CLI: --settings present=1 ; secret factice dans argv=1 ; options settings: --setting-sources= --settings 
 
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=aucun scripts/case.sh 0.3.341
+$ cd /tmp/veille-work-2026-12-11/sdk && DELIV=argv scripts/case.sh 0.3.345 2.1.345
 [exit=0]
-init agents: ["bon","claude","Explore","general-purpose","Plan","statusline-setup"]
+init tools contient Bash: false
 result: success is_error= false
 query() a leve: non
 node_exit=0
-requetes: 1
+--- requetes faux serveur:
+POST model=claude-opus-4-8 -> texte
+--- argv CLI: --settings present=1 ; secret factice dans argv=1 ; options settings: --setting-sources= --settings 
 
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=sans_prompt scripts/case.sh 0.3.340
+$ cd /tmp/veille-work-2026-12-11/sdk && DELIV=initialize scripts/case.sh 0.3.345 2.1.345
 [exit=0]
-init agents: ["claude","Explore","general-purpose","Plan","statusline-setup"]
+init tools contient Bash: false
 result: success is_error= false
 query() a leve: non
 node_exit=0
-requetes: 1
+--- requetes faux serveur:
+POST model=claude-opus-4-8 -> texte
+--- argv CLI: --settings present=0 ; secret factice dans argv=0 ; options settings: --setting-sources=
 
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=sans_prompt scripts/case.sh 0.3.341
+$ cd /tmp/veille-work-2026-12-11/sdk && NODENY=1 DELIV=initialize scripts/case.sh 0.3.345 2.1.345
 [exit=0]
-init agents: ["bon","claude","Explore","general-purpose","Plan","statusline-setup"]
-system informational {"type":"system","subtype":"informational","content":"Some agent definitions were not loaded, and the session continues without them. Fix these and start a new session:\nmauvais.prompt: Invalid input: expected string, received undefined","level":"war
+init tools contient Bash: true
 result: success is_error= false
 query() a leve: non
 node_exit=0
-requetes: 1
+--- requetes faux serveur:
+POST model=claude-opus-4-8 -> tool_use Bash
+POST model=claude-opus-4-8 -> texte
+--- argv CLI: --settings present=0 ; secret factice dans argv=0 ; options settings: --setting-sources= 
 ```
 
-Trois autres variantes, A/B. Trois lignes de chaque sortie ont été retirées à la rédaction (le journal brut les contient) : `node_exit`, `requetes` et `query() a leve`. Elles valaient `query() a leve: non`, `node_exit=0`, `requetes: 1` dans les 6 cas.
+CLI trop ancienne, puis A/B avec 0.3.341 :
 
 ```
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=description_nombre scripts/case.sh 0.3.340
+$ cd /tmp/veille-work-2026-12-11/sdk && DELIV=initialize scripts/case.sh 0.3.345 2.1.326
 [exit=0]
-init agents: ["claude","Explore","general-purpose","Plan","statusline-setup"]
-result: success is_error= false
+stderr: error: unknown option '--initialize-fields=settings'
+query() a leve: Error: Claude Code process exited with code 1. stderr: error: unknown option '--initialize-fields=settings'
+node_exit=0
+--- requetes faux serveur:
+--- argv CLI: --settings present=0 ; secret factice dans argv=0 ; options settings: --setting-sources= 
 
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=description_nombre scripts/case.sh 0.3.341
+$ cd /tmp/veille-work-2026-12-11/sdk && DELIV=argv scripts/case.sh 0.3.345 2.1.326
 [exit=0]
-init agents: ["bon","claude","Explore","general-purpose","Plan","statusline-setup"]
-system informational {"type":"system","subtype":"informational","content":"Some agent definitions were not loaded, and the session continues without them. Fix these and start a new session:\nmauvais.description: Invalid input: expected string, received number","level":"w
+init tools contient Bash: false
 result: success is_error= false
+query() a leve: non
+node_exit=0
+--- requetes faux serveur:
+POST model=claude-opus-4-8 -> texte
+--- argv CLI: --settings present=1 ; secret factice dans argv=1 ; options settings: --setting-sources= --settings 
 
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=outils_chaine scripts/case.sh 0.3.340
+$ cd /tmp/veille-work-2026-12-11/sdk && DELIV=initialize scripts/case.sh 0.3.341 2.1.341
 [exit=0]
-init agents: ["claude","Explore","general-purpose","Plan","statusline-setup"]
+init tools contient Bash: false
 result: success is_error= false
+query() a leve: non
+node_exit=0
+--- requetes faux serveur:
+POST model=claude-opus-4-8 -> texte
+--- argv CLI: --settings present=0 ; secret factice dans argv=0 ; options settings: --setting-sources= 
 
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=outils_chaine scripts/case.sh 0.3.341
+$ cd /tmp/veille-work-2026-12-11/sdk && DELIV=unset scripts/case.sh 0.3.341 2.1.341
 [exit=0]
-init agents: ["bon","claude","Explore","general-purpose","Plan","statusline-setup"]
-system informational {"type":"system","subtype":"informational","content":"Some agent definitions were not loaded, and the session continues without them. Fix these and start a new session:\nmauvais.tools: Invalid input: expected array, received string","level":"warning"
+init tools contient Bash: false
 result: success is_error= false
-
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=modele_inconnu scripts/case.sh 0.3.340
-[exit=0]
-init agents: ["claude","Explore","general-purpose","Plan","statusline-setup"]
-result: success is_error= false
-
-$ cd /tmp/veille-work-2026-12-10/sdk && BAD=modele_inconnu scripts/case.sh 0.3.341
-[exit=0]
-init agents: ["bon","claude","Explore","general-purpose","Plan","statusline-setup"]
-system informational {"type":"system","subtype":"informational","content":"Some agent definitions were not loaded, and the session continues without them. Fix these and start a new session:\nmauvais.model: Invalid input: expected string, received number","level":"warning
-result: success is_error= false
+query() a leve: non
+node_exit=0
+--- requetes faux serveur:
+POST model=claude-opus-4-8 -> texte
+--- argv CLI: --settings present=1 ; secret factice dans argv=1 ; options settings: --setting-sources= --settings
 ```
 
-(Le message système est coupé à 250 caractères par `agents.mjs`. La variante `modele_inconnu` passe en fait un `model` numérique.)
+Types TypeScript (`scripts/types.ts` : `const o: Options = { settingsDelivery: "initialize", … }`) :
 
-| Affirmation (CHANGELOG 0.3.341) | Étiquette | Preuve |
+```
+$ cd /tmp/veille-work-2026-12-11/sdk/tsc && ./node_modules/.bin/tsc -p tsconfig-0.3.341.json; echo tsc_exit=$?
+[exit=0]
+../scripts/types.ts(3,22): error TS2353: Object literal may only specify known properties, and 'settingsDelivery' does not exist in type 'Options'.
+tsc_exit=2
+
+$ cd /tmp/veille-work-2026-12-11/sdk/tsc && ./node_modules/.bin/tsc -p tsconfig-0.3.345.json; echo tsc_exit=$?
+[exit=0]
+tsc_exit=0
+```
+
+(Premier essai avec `permissionMode: "bypassPermissions"` refusé par la CLI, qui tourne en root ici : `--dangerously-skip-permissions cannot be used with root/sudo privileges`, `query()` lève. Remplacé par `allowedTools: ["Bash"]`.)
+
+| Affirmation (CHANGELOG 0.3.345 et JSDoc) | Étiquette | Preuve |
 |---|---|---|
-| Une définition invalide faisait disparaître tous les agents en silence | **VÉRIFIÉ** (en 0.3.340) | `bon` absent de `init agents` dans les 4 variantes, aucun message ni ligne stderr, `is_error=false` |
-| Les agents valides se chargent désormais | **VÉRIFIÉ** | `bon` présent dans les 4 variantes en 0.3.341 |
-| Un avertissement liste les problèmes | **VÉRIFIÉ** | message `system/informational`, `level: "warning"`, champ fautif nommé (`mauvais.prompt`, `.description`, `.tools`, `.model`) ; rien sur stderr, la session ne lève pas d'exception |
-| `customHeadersHelper`, avertissement sandbox Linux, `plugin_errors` étendu, `resumeSessionAt` + `forkSession` | **NON VÉRIFIÉ** | non testés ici (`customHeadersHelper` testé côté CLI au test 1) |
+| `'initialize'` envoie les réglages inline hors de la ligne de commande | **VÉRIFIÉ** | `--settings` absent et valeur factice de `env` absente d'`argv` ; présents avec `argv` et sans option |
+| Les réglages ainsi envoyés sont appliqués | **VÉRIFIÉ** | `deny: ["Bash"]` retire Bash dans les trois modes ; témoin sans règle : Bash présent et appelé |
+| Une CLI plus ancienne que 2.1.327 sort au démarrage avec une erreur d'option inconnue | **VÉRIFIÉ** | 2.1.326 : `unknown option '--initialize-fields=settings'`, `query()` lève ; la même CLI marche en `argv` |
+| Option laissée vide avec `pathToClaudeCodeExecutable` et réglages inline → un `DeprecationWarning` | **VÉRIFIÉ** | `[CLAUDE_SDK_SETTINGS_ARGV_DEPRECATED]` une fois en 0.3.345, absent en 0.3.341 et quand l'option est posée |
+| « une seule fois par processus » sur plusieurs `query()` | **NON VÉRIFIÉ** | un seul `query()` par processus dans le test |
+| Défaut actuel `'argv'` | **VÉRIFIÉ** | sans option : `--settings` dans `argv` |
+| Option « ajoutée » en 0.3.345 | constat | le runtime 0.3.341 l'appliquait déjà (réglages hors `argv`) mais ses types la refusent (TS2353) ; ajout = types, doc et avertissement |
+| Option `sandbox` envoyée de la même façon ; `@anthropic-ai/claude-agent-sdk/testing` ; correctif `setModel()` | **NON VÉRIFIÉ** | non testés |
 
-**Verdict : PASS** — le correctif est reproduit en A/B sur 4 variantes ; l'avertissement n'arrive que dans le flux de messages, pas sur stderr.
+**Verdict : PASS.** `'initialize'` sort les réglages et leur `env` de la ligne de commande et les applique. Une CLI trop ancienne bloque au démarrage, comme annoncé.
 
-### 3. FastMCP 4.2.8 — un proxy authentifié ne transmet plus le jeton du client
+### 3. deepagents 0.7.49 : option `ignore_case` de `grep`
 
-- **Sujet** : 3 (harnais : permissions) et 4 (MCP et connecteurs). **Ce que ça change pour moi** : un proxy MCP qui protège un backend avec `auth=` ne fait plus fuir le jeton de l'utilisateur vers ce backend. Si le backend a besoin d'un jeton, il faut le donner explicitement par `headers=` ou `auth=` sur le transport backend, sinon l'appel arrive sans `Authorization`. **Effort** : ~15 min par proxy pour vérifier qu'aucun backend ne comptait sur le jeton relayé.
-- **Source** : https://github.com/PrefectHQ/fastmcp/blob/main/docs/changelog.mdx, entrée `v4.2.8` datée 2026-12-09 : « Authenticated proxies no longer forward the client's token. A proxy built with `create_proxy(..., auth=...)` used to accept the client's bearer token and then send that same `Authorization` header to the backend […] It now drops the header when its own auth accepted the request. If the backend needs credentials, set them on the backend transport with `headers=` or `auth=`. Proxies without `auth` keep forwarding headers as before. » (PR https://github.com/PrefectHQ/fastmcp/pull/7156). Release : https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.8. Date vérifiée sur PyPI : `fastmcp` 4.2.8 publiée le 2026-12-09T17:40:48Z (4.2.7 : 2026-12-04T18:16:24Z).
-- **Prérequis** : `uv venv -p 3.12 venv-<v>` puis `uv pip install fastmcp==<v>` (4.2.7 et 4.2.8) dans `/tmp/veille-work-2026-12-10/fm/`. `scripts/backend.py` : serveur MCP HTTP sur 18993 dont l'outil `whoami` renvoie l'en-tête `Authorization` reçu. `scripts/proxy.py` : `create_proxy` HTTP sur 18994, avec `auth=StaticTokenVerifier(...)` si `AUTH=1`, et un transport backend portant `Authorization: Bearer jeton-backend-factice` si `BACKHDR=1`. `scripts/client.py` appelle `whoami` à travers le proxy avec le jeton donné. `scripts/case.sh <version> [jeton]` enchaîne le tout.
-
-Proxy authentifié, A/B :
+- **Sujet** : 2 (écosystème LangGraph) et 3 (outils d'agent). **Ce que ça change pour moi** : un agent deepagents peut chercher un terme dans des documents sans connaître la casse, au lieu de rater des résultats ou de multiplier les appels. Un backend maison écrit avant l'option ne casse pas : il ne propose simplement pas l'option. **Effort** : ~15 min (mise à jour, plus `ignore_case` dans la signature d'un backend maison).
+- **Source** : https://github.com/langchain-ai/deepagents/blob/main/libs/deepagents/CHANGELOG.md, section `0.7.47` (2026-12-09) : « Added an `ignore_case` option to `grep` (#8167) ». Version testée : 0.7.49 (dernière), dont la section indique seulement des minimums de dépendances relevés (`langgraph >=1.3.2`, `langsmith >=0.16.11`). Docstring de `BackendProtocol.grep` (0.7.49) : « Match `pattern` case-insensitively, still as a literal string. Backends written before this option was added don't accept it. The middleware and `CompositeBackend` search those backends case-sensitively instead. » Dates vérifiées sur PyPI : 0.7.47 publiée le 2026-12-09T16:19:28Z, 0.7.49 le 2026-12-10T20:29:15Z, 0.7.46 (témoin) le 2026-12-07T00:36:58Z.
+- **Prérequis** : `uv venv -p 3.12 v<v> && uv pip install -p v<v>/bin/python deepagents==<v>` pour 0.7.46 et 0.7.49 dans `/tmp/veille-work-2026-12-11/da/`. `data/notes.txt` contient 5 lignes : `Erreur TODO ici`, `erreur todo minuscule`, `AXB littéral`, `Été accentué`, `été minuscule`. `scripts/grep_case.py` appelle `FilesystemBackend(root_dir=data, virtual_mode=True).grep(...)`, puis l'outil `grep` de `FilesystemMiddleware`, par sa fonction et avec un `ToolRuntime` minimal. Il refait l'essai avec un backend `Ancien` dont `grep` n'a pas `ignore_case`. `norg/` est un dossier vide qui sert de PATH sans ripgrep.
 
 ```
-$ cd /tmp/veille-work-2026-12-10/fm && AUTH=1 scripts/case.sh 4.2.7 jeton-client-factice
+$ cd /tmp/veille-work-2026-12-11/da && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-11/da v0.7.46/bin/python -I scripts/grep_case.py /tmp/veille-work-2026-12-11/da/data
 [exit=0]
-fastmcp 4.2.7 AUTH=1 BACKHDR=0
-backend a recu Authorization = Bearer jeton-client-factice
+deepagents 0.7.46
+signature grep: False
+'todo' sensible: erreur=None lignes=['erreur todo minuscule']
+'todo' ignore_case: EXCEPTION TypeError: FilesystemBackend.grep() got an unexpected keyword argument 'ignore_case'
+'a.b' ignore_case (littéral, pas regex): EXCEPTION TypeError: FilesystemBackend.grep() got an unexpected keyword argument 'ignore_case'
+'axb' ignore_case: EXCEPTION TypeError: FilesystemBackend.grep() got an unexpected keyword argument 'ignore_case'
+'été' ignore_case (non ASCII): EXCEPTION TypeError: FilesystemBackend.grep() got an unexpected keyword argument 'ignore_case'
+schema outil grep: champs = ['glob', 'max_count', 'output_mode', 'path', 'pattern']
+outil grep (func) TODO ignore_case=True si le schema le propose, sinon sans -> ToolMessage(content='/notes.txt:\n  1: Erreur TODO ici', name='grep', id='lc_85c0b968-6e51-435a-b8cd-bd89d183a835', tool_call_id='call_1')
+backend ancien: champs = ['glob', 'max_count', 'output_mode', 'path', 'pattern']
+backend ancien -> EXCEPTION TypeError FilesystemMiddleware._create_grep_tool.<locals>.sync_grep() got an unexpected keyword argument 'ignore_case'
 
-$ cd /tmp/veille-work-2026-12-10/fm && AUTH=1 scripts/case.sh 4.2.8 jeton-client-factice
+$ cd /tmp/veille-work-2026-12-11/da && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-11/da v0.7.49/bin/python -I scripts/grep_case.py /tmp/veille-work-2026-12-11/da/data
 [exit=0]
-fastmcp 4.2.8 AUTH=1 BACKHDR=0
-backend a recu Authorization = ABSENT
+Ancien.grep does not accept ignore_case; searching case-sensitively.
+deepagents 0.7.49
+signature grep: True
+'todo' sensible: erreur=None lignes=['erreur todo minuscule']
+'todo' ignore_case: erreur=None lignes=['Erreur TODO ici', 'erreur todo minuscule']
+'a.b' ignore_case (littéral, pas regex): erreur=None lignes=[]
+'axb' ignore_case: erreur=None lignes=['AXB littéral']
+'été' ignore_case (non ASCII): erreur=None lignes=['Été accentué', 'été minuscule']
+schema outil grep: champs = ['glob', 'ignore_case', 'max_count', 'output_mode', 'path', 'pattern']
+outil grep (func) TODO ignore_case=True si le schema le propose, sinon sans -> ToolMessage(content='/notes.txt:\n  1: Erreur TODO ici\n  2: erreur todo minuscule', name='grep', id='lc_084d297f-0786-41eb-9ec8-28cfdec4d0f1', tool_call_id='call_1')
+backend ancien: champs = ['glob', 'max_count', 'output_mode', 'path', 'pattern']
+backend ancien, outil (func) todo ignore_case=True -> ToolMessage(content='/notes.txt:\n  2: erreur todo minuscule', name='grep', id='lc_bb3dda67-9567-4957-9c94-69ec55ae8f8d', tool_call_id='call_1')
 ```
 
-Proxy sans `auth`, puis proxy authentifié avec en-tête propre au backend, A/B :
+Sans ripgrep, avec le repli Python (lignes du schéma et du backend ancien filtrées) :
 
 ```
-$ cd /tmp/veille-work-2026-12-10/fm && scripts/case.sh 4.2.7 jeton-client-factice
+$ cd /tmp/veille-work-2026-12-11/da && env -i PATH=/tmp/veille-work-2026-12-11/da/norg HOME=/tmp/veille-work-2026-12-11/da v0.7.49/bin/python -I scripts/grep_case.py /tmp/veille-work-2026-12-11/da/data 2>&1 | grep -vE 'schema|backend ancien'
 [exit=0]
-fastmcp 4.2.7 AUTH=0 BACKHDR=0
-backend a recu Authorization = Bearer jeton-client-factice
+Ancien.grep does not accept ignore_case; searching case-sensitively.
+deepagents 0.7.49
+signature grep: True
+'todo' sensible: erreur=None lignes=['erreur todo minuscule']
+'todo' ignore_case: erreur=None lignes=['Erreur TODO ici', 'erreur todo minuscule']
+'a.b' ignore_case (littéral, pas regex): erreur=None lignes=[]
+'axb' ignore_case: erreur=None lignes=['AXB littéral']
+'été' ignore_case (non ASCII): erreur=None lignes=['Été accentué', 'été minuscule']
 
-$ cd /tmp/veille-work-2026-12-10/fm && AUTH=1 BACKHDR=1 scripts/case.sh 4.2.7 jeton-client-factice
+$ cd /tmp/veille-work-2026-12-11/da && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-11/da v0.7.49/bin/python -I -c 'from deepagents.backends.filesystem import _resolve_ripgrep_path as r; print("rg =", r())'
 [exit=0]
-fastmcp 4.2.7 AUTH=1 BACKHDR=1
-backend a recu Authorization = Bearer jeton-backend-factice
+rg = /usr/bin/rg
 
-$ cd /tmp/veille-work-2026-12-10/fm && scripts/case.sh 4.2.8 jeton-client-factice
+$ cd /tmp/veille-work-2026-12-11/da && env -i PATH=/tmp/veille-work-2026-12-11/da/norg HOME=/tmp/veille-work-2026-12-11/da v0.7.49/bin/python -I -c 'from deepagents.backends.filesystem import _resolve_ripgrep_path as r; print("rg =", r())'
 [exit=0]
-fastmcp 4.2.8 AUTH=0 BACKHDR=0
-backend a recu Authorization = Bearer jeton-client-factice
-
-$ cd /tmp/veille-work-2026-12-10/fm && AUTH=1 BACKHDR=1 scripts/case.sh 4.2.8 jeton-client-factice
-[exit=0]
-fastmcp 4.2.8 AUTH=1 BACKHDR=1
-backend a recu Authorization = Bearer jeton-backend-factice
+rg = None
 ```
 
-Jeton client refusé par le proxy 4.2.8 :
+(Premier essai par `tool.invoke(...)` sans runtime : `TypeError … missing 1 required positional argument: 'runtime'` dans les deux versions. Remplacé par l'appel de `tool.func(..., runtime=ToolRuntime(...))`.)
 
-```
-$ cd /tmp/veille-work-2026-12-10/fm && AUTH=1 scripts/case.sh 4.2.8 mauvais-jeton
-[exit=0]
-fastmcp 4.2.8 AUTH=1 BACKHDR=0
-client erreur: MCPError Server returned an error response
-```
-
-Tentative sur `enabled=False` (autre point de la release), avec la même erreur dans les deux versions :
-
-```
-$ cd /tmp/veille-work-2026-12-10/fm && venv-4.2.8/bin/python -I scripts/enabled.py
-[exit=1]
-Traceback (most recent call last):
-  File "/tmp/veille-work-2026-12-10/fm/scripts/enabled.py", line 6, in <module>
-    @tool(enabled=False)
-     ^^^^^^^^^^^^^^^^^^^
-TypeError: tool() got an unexpected keyword argument 'enabled'
-```
-
-(Le décorateur autonome `fastmcp.tools.tool` n'accepte pas `enabled`. Le champ existe dans la dataclass `ToolMeta`, mais je n'ai pas trouvé de chemin public pour le régler. Erreur de mon script, pas de FastMCP.)
-
-| Affirmation (changelog v4.2.8) | Étiquette | Preuve |
+| Affirmation (CHANGELOG 0.7.47 et docstring 0.7.49) | Étiquette | Preuve |
 |---|---|---|
-| Un proxy avec `auth=` ne transmet plus l'`Authorization` du client au backend | **VÉRIFIÉ** | `Bearer jeton-client-factice` reçu en 4.2.7, `ABSENT` en 4.2.8 |
-| Les identifiants du backend se règlent par `headers=` sur le transport backend | **VÉRIFIÉ** | `Bearer jeton-backend-factice` reçu en 4.2.7 et 4.2.8 avec `BACKHDR=1` |
-| Les proxys sans `auth` transmettent toujours les en-têtes | **VÉRIFIÉ** | `Bearer jeton-client-factice` reçu en 4.2.8 avec `AUTH=0` |
-| Un jeton client invalide est refusé par le proxy | **VÉRIFIÉ** | `MCPError` côté client avec `mauvais-jeton` (corps exact de la réponse non consigné) |
-| Composants `enabled=False` dans `ToolMeta` masqués et non appelables | **NON VÉRIFIÉ** | script invalide, voir ci-dessus |
-| Découverte de la config projet Claude Code, `keep_alive` du `Client`, stdio sans handshake | **NON VÉRIFIÉ** | non testés |
+| `grep` accepte une option `ignore_case` | **VÉRIFIÉ** | 0.7.46 : `TypeError` ; 0.7.49 : `TODO` et `todo` trouvés, avec ripgrep et avec le repli Python |
+| Le motif reste une chaîne littérale | **VÉRIFIÉ** | `a.b` ne trouve pas `AXB` ; `axb` le trouve |
+| Insensible à la casse hors ASCII (non documenté) | constat | `été` trouve `Été` et `été`, avec et sans ripgrep |
+| L'option est proposée au modèle dans l'outil `grep` | **VÉRIFIÉ** | champ `ignore_case` dans le schéma en 0.7.49, absent en 0.7.46 |
+| Backend écrit avant l'option : le middleware cherche en tenant compte de la casse | **VÉRIFIÉ** | schéma sans `ignore_case` ; appel forcé avec `ignore_case=True` → seule `erreur todo minuscule`, message `Ancien.grep does not accept ignore_case; searching case-sensitively.` (en 0.7.46 : `TypeError`) |
+| Même repli via `CompositeBackend` | **NON VÉRIFIÉ** | non testé |
 
-**Verdict : PASS** — la fin de la transmission du jeton client est reproduite en A/B, et les deux cas qui doivent rester inchangés le sont.
+**Verdict : PASS.** L'option marche sur les deux moteurs de recherche. Un backend ancien n'est pas cassé : il reste sensible à la casse, avec un message dans le log.
 
 ---
 
 ## Radar (NON TESTÉ)
 
-| Élément | Version / date (registre) | Pourquoi pas testé | Statut |
-|---|---|---|---|
-| anthropic SDK Python — outils async (`wait_20261101`, `capabilities.async_tools`), `permission_policy` des outils custom Managed Agents ; flux muet coupé à 5 min au lieu de 10 ; signature AWS sur un seul instantané d'identifiants | 2.19.0 / PyPI 2026-12-09T18:49:56Z | quota de 3 tests ; le délai de 5 min est testable au prochain run (sujet 1 : Managed Agents) | NON TESTÉ |
-| Claude Code 2.1.341 — sandbox : identifiants SSH et cloud plus lisibles par défaut (`sandbox.credentials.preset`) ; `claude -p` s'arrête avant de reprendre la session d'un autre compte (`--allow-account-switch`, en déploiement) ; sessions de fond qui demandent l'approbation du dossier | 2.1.341 / npm 2026-12-09T18:20:46Z | sandbox Linux non disponible ici, changement de compte en déploiement progressif ; à lire avant de mettre à jour des routines (sujets 1 et 3) | NON TESTÉ |
-| LangGraph | 1.3.1 / PyPI 2026-12-10T01:27:57Z | notes non lues (API GitHub refusée), publiée il y a moins d'une heure au moment de la détection | NON TESTÉ |
-| openai-agents | 0.27.0 / PyPI 2026-12-09T18:31:07Z | concurrent (sujet 5) ; notes non lues | NON TESTÉ |
-| deepagents | 0.7.48 / PyPI 2026-12-09T22:28:51Z (0.7.47 le même jour) | notes non lues ; quota de 3 tests atteint | NON TESTÉ |
+- **anthropic (SDK Python) 2.19.0 et 2.20.0** — `NON TESTÉ`. Publiées sur PyPI le 2026-12-09T18:49:56Z et le 2026-12-10T18:10:38Z. D'après la section 2.19.0 de https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md : outils asynchrones (`wait_20261101`, `capabilities.async_tools`), `async_tools` et `permission_policy` sur les outils personnalisés des Managed Agents. 2.20.0 : filtres par Project dans les rapports d'usage et de coût (Admin API). Ce sont des ajouts d'API qu'on ne peut tester qu'avec une vraie clé. Sujets 1 et 5.
+- **Claude Agent SDK Python 0.2.191** — `NON TESTÉ`. Publiée sur PyPI le 2026-12-10T16:56:22Z. Le `CHANGELOG.md` de la branche `main` s'arrête à 0.2.178 : contenu et version de CLI embarquée NON VÉRIFIÉS.
+- **LangGraph 1.3.1 et 1.3.2** — `NON TESTÉ`. Publiées sur PyPI le 2026-12-10T01:27:57Z et le 2026-12-10T17:47:57Z ; `pyproject.toml` de `main` à 1.3.2. Notes de version illisibles ici (API GitHub refusée, pages de release en 403). deepagents 0.7.49 exige désormais `langgraph>=1.3.2`. Sujet 2.
+- **OpenAI Agents SDK (Python) 0.27.0** — `NON TESTÉ`. Publiée sur PyPI le 2026-12-09T18:31:07Z. Notes non lues (même blocage GitHub). Sujet 5 (concurrent).
+- **Codex CLI 0.177.0** — `NON TESTÉ`. Paquets de plateforme `@openai/codex` 0.177.0 publiés sur npm le 2026-12-11 vers 00:43–00:48Z. Notes non lues. Sujet 5.
 
 ## Limites
 
-- **Pas de GPU** : aucun test de performance. Le sujet 7 (inférence) n'a rien donné de testable ce run (vLLM 0.35.0 du 2026-12-08 vu sur PyPI, non lu).
-- **Pas de vraie API** : Claude Code et le SDK TS ne parlent qu'à un faux endpoint local. Le comportement d'une vraie passerelle face à une requête sans l'en-tête du helper (401) n'est pas testé.
-- **Claude Code** : fréquence d'appel de `customHeadersHelper` sur une longue session et en cas d'erreur 401 : NON VÉRIFIÉ (une seule requête par run). Le correctif `defaultMode` n'a pas pu être lu (sortie tronquée par mon script). Le reste du très long CHANGELOG 2.1.341 n'est pas testé.
-- **SDK TS** : seules 4 variantes invalides ; un agent au nom invalide ou un `agents` non-objet ne sont pas testés.
-- **FastMCP** : testé en HTTP streamable uniquement, avec `StaticTokenVerifier` ; un proxy OAuth réel et les autres transports (SSE) ne sont pas testés. Le point `enabled=False` est NON VÉRIFIÉ.
-- **Accès** : l'API GitHub est refusée pour les dépôts LangGraph et FastMCP dans cette session. Les notes FastMCP viennent du fichier `docs/changelog.mdx` du dépôt.
+- **Pas de GPU** : aucun test de performance ni d'inférence (sujet 7 sans élément cette semaine).
+- **Pas de vraie API** : tout passe par de faux endpoints locaux. Le comportement côté modèle (les Managed Agents, les outils asynchrones de l'API) n'est pas testé.
+- **Accès GitHub** : API refusée pour LangGraph, deepagents et openai-agents, et pages HTML des releases en 403. Le Radar de ces projets se limite aux dates des registres.
+- **Claude Code 2.1.345** : le changelog compte plus de 70 entrées ; seules deux sont testées. Le mode auto, le sandbox (`autoAllowBashIfSandboxed`), les hooks `async` en code 2 et le correctif « subagents in a scheduled task » ne sont pas testés. Les hooks de permission ne sont pas couverts.
+- **Root** : la CLI refuse `bypassPermissions` en root sur cette machine ; le test SDK utilise `allowedTools`.
+- **Horloge** : durées tirées de `date -u` sur la machine.
 
 ## Sources
 
-- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — 2.1.341, npm 2026-12-09T18:20:46Z
-- https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.341 — 2026-12-09
-- https://code.claude.com/docs/en/settings.md — consultée le 2026-12-10 (pas d'entrée `customHeadersHelper`)
-- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — 0.3.341, npm 2026-12-09T18:21:44Z
-- https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.341 — 2026-12-09
-- https://github.com/PrefectHQ/fastmcp/blob/main/docs/changelog.mdx — v4.2.8 datée 2026-12-09
-- https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.8 — 2026-12-09
-- https://pypi.org/project/fastmcp/4.2.8/ — 2026-12-09T17:40:48Z
-- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — 2.19.0 (2026-12-09)
-- https://pypi.org/project/anthropic/2.19.0/ — 2026-12-09T18:49:56Z
-- https://pypi.org/project/langgraph/1.3.1/ — 2026-12-10T01:27:57Z
-- https://pypi.org/project/openai-agents/0.27.0/ — 2026-12-09T18:31:07Z
-- https://pypi.org/project/deepagents/0.7.48/ — 2026-12-09T22:28:51Z
-- https://github.com/NousResearch/hermes-agent (tags, dernier v0.23.6) — vérifié le 2026-12-10
+- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — section 2.1.345 ; npm `@anthropic-ai/claude-code` 2.1.345 : 2026-12-10T19:01:30Z ; 2.1.341 : 2026-12-09T18:20:46Z ; 2.1.326 : 2026-11-16T18:43:39Z.
+- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — section 0.3.345 ; npm `@anthropic-ai/claude-agent-sdk` 0.3.345 : 2026-12-10T19:03:29Z ; 0.3.341 : 2026-12-09T18:21:44Z.
+- https://github.com/langchain-ai/deepagents/blob/main/libs/deepagents/CHANGELOG.md — sections 0.7.47 (2026-12-09) et 0.7.49 (2026-12-10) ; https://pypi.org/project/deepagents/0.7.49/ : 2026-12-10T20:29:15Z.
+- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — sections 2.19.0 (2026-12-09) et 2.20.0 (2026-12-10) ; https://pypi.org/project/anthropic/2.20.0/.
+- https://pypi.org/project/claude-agent-sdk/0.2.191/ — 2026-12-10T16:56:22Z.
+- https://pypi.org/project/langgraph/1.3.2/ — 2026-12-10T17:47:57Z ; 1.3.1 : 2026-12-10T01:27:57Z.
+- https://pypi.org/project/openai-agents/0.27.0/ — 2026-12-09T18:31:07Z.
+- https://www.npmjs.com/package/@openai/codex — 0.177.0, 2026-12-11.
+- https://github.com/NousResearch/hermes-agent — dernier tag `v0.23.6` (`git ls-remote --tags`, 2026-12-11), déjà testé.
