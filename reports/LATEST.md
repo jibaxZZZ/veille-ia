@@ -1,451 +1,264 @@
-# Veille IA — 2026-12-12
+# Veille IA — 2026-12-13
 
 ## TL;DR
 
-- **Run du 2026-12-12** (fenêtre du 2026-12-05 au 2026-12-12) : **8 éléments détectés, 3 testés (3 PASS, avec réserves), 5 au Radar.** Tests A/B contre la version précédente, hors réseau, sans vraie API.
-- **Claude Code 2.1.346 : PASS.** `claude mcp get` masque maintenant `Authorization`, `X-Api-Key`, `Cookie`, `X-Custom-Token` et `API_TOKEN`/`DB_PASSWORD` en `[REDACTED]`. Mais `GITHUB_PAT`, `OPENAI_KEY`, `FOO` et un `?api_key=` dans l'URL restent en clair, y compris dans `mcp list`. `claude -p` sort en 1 quand le `!`…`` d'une commande perso échoue, mais le JSON dit toujours `is_error: false`.
-- **FastMCP 4.2.9 : PASS.** `run()` sur `127.0.0.1` renvoie 421 pour un `Host` étranger (ngrok compris) et 403 (pas 421) pour un `Origin` étranger. `allowed_hosts` et `FASTMCP_HTTP_ALLOWED_HOSTS='["…"]'` rouvrent l'accès. La forme `FASTMCP_HTTP_ALLOWED_HOSTS=abc.ngrok.app` fait planter le démarrage.
-- **Claude Agent SDK TypeScript 0.3.346 : PASS.** En 0.3.345, un `control_request set_model` glissé dans le flux de prompt changeait vraiment le modèle. En 0.3.346, `query()` lève un `TypeError`. Via `streamInput()`, l'appel lève, mais la requête continue (la doc dit qu'elle se termine).
-- Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
+- **Run du 2026-12-13** (fenêtre du 2026-12-06 au 2026-12-13) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, en local, avec de faux serveurs. Aucune vraie API n'a été appelée.
+- **SDK Python `anthropic` 2.20.0 (correctifs de la 2.19.0) : PASS.** Avec des identifiants AWS de 15 min, la 2.18.0 signait 3 requêtes Bedrock sur 3 avec une clé d'accès et un jeton de session de générations différentes. En 2.20.0 : 0 sur 3, en sync et en async. `parsed_output` rend maintenant `[]`, `0` et `False` au lieu de `None`. Un flux muet lève `APITimeoutError` après 300 s, contre aucune erreur en 400 s avec la 2.18.0.
+- **`openai-agents` 0.27.0 : PASS.** Avec `OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1`, la sortie et les arguments d'un outil apparaissaient encore 3 fois dans les logs DEBUG (0.26.2). En 0.27.0 : 0 fois. `str(MaxTurnsExceeded.run_data)` contenait 4 caractères de contrôle bruts (ESC, BEL, C1) : il en contient 0.
+- **LangGraph 1.3.3 : PASS.** Quand la 2e sauvegarde de checkpoint échoue, la 1.3.2 exécutait quand même les 6 nœuds puis levait l'erreur. La 1.3.3 s'arrête après 1 nœud en async, et après 0 en sync (non annoncé).
+- Pas de nouvelle version de Claude Code (2.1.346, déjà testée) ni de Hermes Agent (v0.23.6, déjà testée). Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-12/<élément>/` (`cc`, `fm`, `sdk`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"` (copie du wrapper des runs précédents). Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code de sortie du programme testé est affiché à part (`cli_exit=…`, `get_exit=…`, `node_exit=…`, `client_exit=…`, `py_exit=…`).
-- **Machine** : Linux x86_64, Node v22 (`/opt/node22/bin`), Python 3.12 dans les venvs FastMCP (`uv venv -p 3.12`), Python 3 système (`python3 -I`) pour les faux serveurs, curl. Pas de GPU.
-- **Isolation** : chaque CLI, serveur ou script tourne sous `env -i HOME=<répertoire temporaire> PATH=…`. Aucune variable d'environnement de la machine n'est lue. Les valeurs `factice-…`, `fausse-cle-test` et `modele-injecte` sont des chaînes inventées pour le test.
-- **Détection** : versions et dates tirées des registres (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags` pour Hermes Agent). Notes lues dans les `CHANGELOG.md` officiels et dans `docs/changelog.mdx` de FastMCP, via `raw.githubusercontent.com`. L'API GitHub est refusée pour LangGraph dans cette session (HTTP 403) ; le `CHANGELOG.md` de l'Inspector MCP n'existe pas (404).
-- **Sélection** : Claude Code 2.1.346 (sujets 1 et 3 : fuite de secrets dans les sorties, scripts CI sur `-p`). FastMCP 4.2.9 (sujets 3 et 4 : change le comportement par défaut de tout serveur MCP local, et casse les tunnels). SDK TS 0.3.346 (sujets 1 et 3 : changement cassant, et surface d'injection dans un harnais qui relaie des messages). Hermes Agent : aucun nouveau tag depuis v0.23.6 (déjà testé).
-- **B5** : aucun des trois n'est dans `tested.md` à ces versions (dernières lignes : Claude Code 2.1.345, SDK TS 0.3.345, FastMCP 4.2.8).
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-12/`](scripts-2026-12-12/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-12/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-12/<élément>/scripts/`, puis crée `logs/` et `proj/`.
-- **Durée** : installations lancées à 02:11:20 UTC, derniers tests vers 02:20 UTC (`date -u` sur la machine ; horloge NON VÉRIFIÉE face à une horloge externe). Bien sous les limites de 10 min par test et de 45 min au total. Un incident : voir « Limites ».
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-13/<élément>/` (`anth`, `oa`, `lg`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"` (copie de celui des runs précédents). Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code de sortie de Python est affiché à part (`py_exit=…`).
+- **Machine** : Linux x86_64, Python 3.12 dans des venvs `uv venv -p 3.12`, Python 3 système (`python3 -I`) pour les faux serveurs. Pas de GPU.
+- **Isolation** : chaque script tourne sous `env -i HOME=<répertoire temporaire> PATH=/usr/bin:/bin`. Aucune variable d'environnement de la machine n'est lue. Les valeurs `fausse-cle-test`, `AKIAFAUXGEN…`, `secret-factice-gen…`, `jeton-factice-gen…`, `RESULTAT-OUTIL-SECRET-42` sont des chaînes inventées pour le test.
+- **Détection** : versions et dates tirées des registres (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags` pour Hermes Agent). Notes lues dans les `CHANGELOG.md` officiels via `raw.githubusercontent.com` (anthropic, openai-agents) et sur la page des releases GitHub de LangGraph (lue avec WebFetch). L'API GitHub et `github.com` en curl sont refusés dans cette session (HTTP 403) pour LangGraph, MCP Inspector, pydantic-ai et LangChain.
+- **Sélection** : `anthropic` 2.20.0 (sujets 1 et 3 : Bedrock, sorties structurées, flux bloqués). `openai-agents` 0.27.0 (sujets 3 et 5 : fuite de données dans les logs, concurrent des agents de code). LangGraph 1.3.3 (sujets 2 et 3 : reprise sur erreur). Claude Code et l'Agent SDK TS n'ont rien publié depuis les versions testées hier.
+- **B5** : aucun des trois n'est dans `tested.md` à ces versions (dernières lignes : anthropic 2.18.0, openai-agents 0.26.0, LangGraph 1.3.0).
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-13/`](scripts-2026-12-13/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-13/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-13/<élément>/scripts/`, puis crée `logs/`.
+- **Durée** : installations lancées à 02:11:27 UTC, derniers tests vers 02:19 UTC (`date -u` sur la machine ; horloge NON VÉRIFIÉE face à une horloge externe). Le test de flux muet dure 5 à 7 min par construction ; tout reste sous 10 min par test et 45 min au total.
 
 ---
 
 ## Tests
 
-### 1. Claude Code 2.1.346 : secrets masqués dans `claude mcp get`, code de sortie de `-p`
+### 1. SDK Python `anthropic` 2.20.0 : signature Bedrock cohérente, `parsed_output` falsy, délai des flux muets
 
-- **Sujet** : 1 (Claude Code) et 3 (harnais). **Ce que ça change pour moi** : on peut coller la sortie de `claude mcp get` dans un ticket ou un log de CI sans divulguer les jetons classiques. Mais une clé rangée dans une variable au nom atypique, ou dans l'URL, fuit encore : il faut garder les secrets dans des en-têtes ou des variables aux noms standards. **Effort** : ~10 min pour relire les configurations MCP ; ~15 min pour qu'un script CI teste le code de sortie de `claude -p /commande`.
-- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md, section `2.1.346` : « Changed `claude mcp get` to hide secret header and environment values, such as `Authorization` tokens; scripts that read them now get `[REDACTED]` » ; « Changed `claude -p` with text or JSON output to exit with status 1, not 0, when a skill or custom command can't build its prompt, such as when its shell command fails ». Date vérifiée sur npm : `@anthropic-ai/claude-code` 2.1.346 publiée le 2026-12-11T18:45:41Z (2.1.345 : 2026-12-10T19:01:30Z).
-- **Prérequis** : `npm install @anthropic-ai/claude-code@2.1.345` et `@2.1.346` dans `/tmp/veille-work-2026-12-12/cc/v<v>/`.
-  - `scripts/mcpget.sh <v>` : HOME vierge, `claude mcp add` d'un serveur http (3 en-têtes) et d'un serveur stdio `/bin/true` (3 variables), puis `claude mcp get` sur chacun.
-  - `scripts/mcpedge.sh <v>` : cas limites (noms de variables atypiques, clé dans la query de l'URL, `Cookie`, `X-Custom-Token`, sortie de `mcp list`).
-  - `scripts/cmdfail.sh <v> <commande> <format>` : projet avec `.claude/commands/casse.md` (``!`ls ./absent-veille` ``, autorisé par `allowed-tools: Bash(ls:*)`) et `ok.md` (``!`echo bonjour` ``), `claude -p` contre le faux `/v1/messages` `scripts/mock_tool.py` (port 18994).
+- **Sujet** : 1 (API Claude, Managed Agents via Bedrock) et 3 (reprise sur erreur). **Ce que ça change pour moi** : si j'appelle Claude via Bedrock avec un rôle assumé à courte durée, passer en ≥ 2.19.0 supprime des 403 intermittents. Un flux bloqué échoue en 5 min au lieu de 10, ce qui raccourcit la détection d'une veille ou d'un agent figé. **Effort** : ~5 min (montée de version) ; ~15 min pour relire le code qui testait `if msg.parsed_output:`.
+- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, sections `2.19.0 (2026-12-09)` et `2.20.0 (2026-12-10)`. Dates vérifiées sur PyPI : 2.19.0 publiée le 2026-12-09T18:49:56Z, 2.20.0 le 2026-12-10T18:10:38Z. Version testée : 2.20.0 (la 2.20.0 n'apporte que des ajouts d'API et de docs ; les correctifs testés viennent de la 2.19.0). Référence A/B : 2.18.0.
+- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "anthropic[bedrock]==<v>"` pour 2.18.0 et 2.20.0 (botocore 1.44.23 dans les deux). Faux serveur `scripts/mock.py 18995 logs/bedrock_headers.jsonl` : `/v1/messages` renvoie un texte choisi par le nom du modèle ; en flux, il envoie `message_start` puis se tait ; `/model/…/invoke` enregistre les en-têtes `Authorization` et `X-Amz-Security-Token`.
 
-**Quickstart, A/B** (journal `logs/mcpget.log`) :
+**Affirmations de la doc et résultat**
 
-```
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/mcpget.sh 2.1.345
-[exit=0]
-add http exit=0
-add stdio exit=0
---- mcp get web:
-web:
-  Scope: User config (available in all your projects)
-  Type: http
-  URL: http://127.0.0.1:9/mcp
-  Headers:
-    Authorization: Bearer factice-AAA111
-    X-Api-Key: factice-BBB222
-    X-Trace-Id: visible-trace-42
-get_exit=0
---- mcp get locale:
-locale:
-  Scope: User config (available in all your projects)
-  Type: stdio
-  Command: /bin/true
-  Environment:
-    API_TOKEN=factice-CCC333
-    DB_PASSWORD=factice-DDD444
-    LOG_LEVEL=debug
-get_exit=0
---- secrets factices en clair dans get: factice-AAA111 factice-BBB222 factice-CCC333 factice-DDD444 
---- secrets intacts dans ~/.claude.json: factice-AAA111 factice-BBB222 factice-CCC333 factice-DDD444 
+| Affirmation (changelog 2.19.0) | Étiquette |
+|---|---|
+| « `AnthropicBedrock`, `AnthropicBedrockMantle` et `AnthropicAWS` could sign a request with an access key, secret key and session token from different renewals » ; corrigé (« sign each request with one snapshot ») | **VÉRIFIÉ** pour `AnthropicBedrock` sync et async (3/3 mélangées → 0/3). `AnthropicBedrockMantle` et `AnthropicAWS` : NON VÉRIFIÉ |
+| « AWS refuses with a 403 » | **NON VÉRIFIÉ** (pas de vrai AWS ; seul le mélange des générations est observé) |
+| « return an answer that parses to `[]`, `0` or `False` from `parsed_output` instead of `None` » | **VÉRIFIÉ** (`messages.parse`, sync) |
+| « a stream that sends nothing for 5 minutes now raises `anthropic.APITimeoutError`. It used to take 10 minutes » | **VÉRIFIÉ** pour 2.20.0 (300,2 s, sync et async). « It used to take 10 minutes » : **NON VÉRIFIÉ** (2.18.0 toujours bloquée à 400 s, arrêtée là) |
+| « `DefaultAioHttpClient` is unchanged » ; « Opening the stream still has 10 minutes » | **NON VÉRIFIÉ** (non testés) |
 
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/mcpget.sh 2.1.346
-[exit=0]
-add http exit=0
-add stdio exit=0
---- mcp get web:
-web:
-  Scope: User config (available in all your projects)
-  Type: http
-  URL: http://127.0.0.1:9/mcp
-  Headers:
-    Authorization: [REDACTED]
-    X-Api-Key: [REDACTED]
-    X-Trace-Id: visible-trace-42
-get_exit=0
---- mcp get locale:
-locale:
-  Scope: User config (available in all your projects)
-  Type: stdio
-  Command: /bin/true
-  Environment:
-    API_TOKEN=[REDACTED]
-    DB_PASSWORD=[REDACTED]
-    LOG_LEVEL=debug
-get_exit=0
---- secrets factices en clair dans get: 
---- secrets intacts dans ~/.claude.json: factice-AAA111 factice-BBB222 factice-CCC333 factice-DDD444
-```
-
-(Une première passe avait échoué sur `add stdio exit=1` : `-e` placé avant le nom consomme le nom, `Error: missing required argument 'commandOrUrl'`, dans les deux versions. Le script a été corrigé, nom avant `-e`.)
-
-**Cas limites, A/B** (journal `logs/mcpedge.log`) :
+**Quickstart : `parsed_output`, A/B** (journal `logs/parse.log`)
 
 ```
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/mcpedge.sh 2.1.345
+$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin v2.18.0/bin/python -I scripts/parse.py; echo py_exit=$?
 [exit=0]
-add stdio exit=0
-add http exit=0
---- mcp get edge:
-    GITHUB_PAT=factice-EEE555
-    OPENAI_KEY=factice-FFF666
-    FOO=factice-GGG777
-    AWS_SECRET_ACCESS_KEY=factice-HHH888
---- mcp get urlq:
-  Issue: ECONNREFUSED: TypeError dialing http://127.0.0.1:9[redacted]?api_key=REDACTED (ECONNREFUSED)
-  URL: http://127.0.0.1:9/mcp?api_key=factice-III999
-    Cookie: session=factice-JJJ000
-    X-Custom-Token: factice-KKK111
---- mcp list (lignes avec factice):
-urlq: http://127.0.0.1:9/mcp?api_key=factice-III999
-list_exit=0
+anthropic 2.18.0
+m-list   texte='[]'     bloc.parsed_output=[]       message.parsed_output=None
+m-zero   texte='0'      bloc.parsed_output=0        message.parsed_output=None
+m-false  texte='false'  bloc.parsed_output=False    message.parsed_output=None
+m-one    texte='1'      bloc.parsed_output=1        message.parsed_output=1
+m-full   texte='[1,2]'  bloc.parsed_output=[1, 2]   message.parsed_output=[1, 2]
+py_exit=0
 
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/mcpedge.sh 2.1.346
+$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin v2.20.0/bin/python -I scripts/parse.py; echo py_exit=$?
 [exit=0]
-add stdio exit=0
-add http exit=0
---- mcp get edge:
-    GITHUB_PAT=factice-EEE555
-    OPENAI_KEY=factice-FFF666
-    FOO=factice-GGG777
-    AWS_SECRET_ACCESS_KEY=[REDACTED]
---- mcp get urlq:
-  Issue: ECONNREFUSED: TypeError dialing http://127.0.0.1:9[redacted]?api_key=REDACTED (ECONNREFUSED)
-  URL: http://127.0.0.1:9/mcp?api_key=factice-III999
-    Cookie: [REDACTED]
-    X-Custom-Token: [REDACTED]
---- mcp list (lignes avec factice):
-urlq: http://127.0.0.1:9/mcp?api_key=factice-III999
-list_exit=0
+anthropic 2.20.0
+m-list   texte='[]'     bloc.parsed_output=[]       message.parsed_output=[]
+m-zero   texte='0'      bloc.parsed_output=0        message.parsed_output=0
+m-false  texte='false'  bloc.parsed_output=False    message.parsed_output=False
+m-one    texte='1'      bloc.parsed_output=1        message.parsed_output=1
+m-full   texte='[1,2]'  bloc.parsed_output=[1, 2]   message.parsed_output=[1, 2]
+py_exit=0
 ```
 
-La ligne `Issue:` masque la clé de l'URL dans les deux versions, mais la ligne `URL:` et `mcp list` l'affichent en clair.
-
-**`-p` et commande perso dont la commande shell échoue, A/B** (journal `logs/cmdfail2.log`, tronqué ici aux cas utiles) :
+**Cas d'usage : identifiants AWS renouvelés, A/B** (journal `logs/bedrock.log`). Le profil `veille` de `awshome/config` utilise `credential_process = scripts/creds.sh awshome/gen.txt`. Chaque appel du script rend une nouvelle génération d'identifiants valables 900 s, comme le rôle assumé décrit dans le changelog. botocore les renouvelle donc à chaque lecture. `scripts/check_hdr.py` compare la génération de l'`AccessKeyId` de `Authorization` et celle du jeton de session. Sortie de la 1re et de la 3e commande ; les runs async donnent les mêmes chiffres (2.18.0 : 13 générations, 3 mélangées ; 2.20.0 : 4 générations, 3 cohérentes).
 
 ```
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/cmdfail.sh 2.1.345 /casse text
+$ cd /tmp/veille-work-2026-12-13/anth && rm -f logs/bedrock_headers.jsonl awshome/gen.txt && env -i HOME=/tmp/veille-work-2026-12-13/anth/awshome PATH=/usr/bin:/bin AWS_CONFIG_FILE=/tmp/veille-work-2026-12-13/anth/awshome/config AWS_SHARED_CREDENTIALS_FILE=/dev/null v2.18.0/bin/python -I scripts/bedrock.py 3 sync; echo py_exit=$?; echo generations_emises=$(cat awshome/gen.txt); python3 -I scripts/check_hdr.py logs/bedrock_headers.jsonl
 [exit=0]
-Shell command failed for pattern "!`ls ./absent-veille`": [stderr]
-ls: cannot access './absent-veille': No such file or directory
-cli_exit=0
---- requetes faux serveur: 0
+anthropic 2.18.0 sync
+3 requêtes OK
+py_exit=0
+generations_emises=13
+AccessKeyId gen005  jeton gen003  MÉLANGÉ
+AccessKeyId gen009  jeton gen007  MÉLANGÉ
+AccessKeyId gen013  jeton gen011  MÉLANGÉ
+cohérentes=0 mélangées=3
 
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/cmdfail.sh 2.1.345 /ok text
+$ cd /tmp/veille-work-2026-12-13/anth && rm -f logs/bedrock_headers.jsonl awshome/gen.txt && env -i HOME=/tmp/veille-work-2026-12-13/anth/awshome PATH=/usr/bin:/bin AWS_CONFIG_FILE=/tmp/veille-work-2026-12-13/anth/awshome/config AWS_SHARED_CREDENTIALS_FILE=/dev/null v2.20.0/bin/python -I scripts/bedrock.py 3 sync; echo py_exit=$?; echo generations_emises=$(cat awshome/gen.txt); python3 -I scripts/check_hdr.py logs/bedrock_headers.jsonl
 [exit=0]
-FIN-DU-MOCK
-cli_exit=0
---- requetes faux serveur: 2
-
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/cmdfail.sh 2.1.346 /casse text
-[exit=0]
-Shell command failed for pattern "!`ls ./absent-veille`": [stderr]
-ls: cannot access './absent-veille': No such file or directory
-cli_exit=1
---- requetes faux serveur: 0
-
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/cmdfail.sh 2.1.346 /casse json
-[exit=0]
-{"is_error":false,"duration_api_ms":0,"num_turns":0,"stop_reason":null,"session_id":"c6595ff0-5014-48b8-acc9-1a347846d061","total_cost_usd":0,"usage":{"output_tokens_det…
-cli_exit=1
---- requetes faux serveur: 0
-
-$ cd /tmp/veille-work-2026-12-12/cc && scripts/cmdfail.sh 2.1.346 /ok text
-[exit=0]
-FIN-DU-MOCK
-cli_exit=0
---- requetes faux serveur: 2
+anthropic 2.20.0 sync
+3 requêtes OK
+py_exit=0
+generations_emises=4
+AccessKeyId gen002  jeton gen002  cohérent
+AccessKeyId gen003  jeton gen003  cohérent
+AccessKeyId gen004  jeton gen004  cohérent
+cohérentes=3 mélangées=0
 ```
 
-(`/casse json` en 2.1.345 : `cli_exit=0`, même JSON.) Champs du JSON non tronqué (journal `logs/cmdfail3.log`) :
+**Cas limite : flux muet après `message_start`, A/B** (sorties `logs/idle_<v>.out`). Lancées en tâche de fond avec un plafond `timeout 400`, sans `timeout` côté client, `max_retries=0`. Ces commandes n'ont pas été passées par `run` : la ligne `timeout_exit` donne le code de sortie de `timeout` (124 = processus tué au bout de 400 s).
 
 ```
-$ cd /tmp/veille-work-2026-12-12/cc && CUT=100000 scripts/cmdfail.sh 2.1.346 /casse json | head -1 | python3 -I -c 'import json,sys; d=json.loads(sys.stdin.read()); print({k:d.get(k) for k in ("type","subtype","is_error","result","num_turns")})'
+$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin timeout 400 v2.18.0/bin/python -I scripts/stream_idle.py 18995 sync > logs/idle_2.18.0.out 2>&1; echo "timeout_exit=$?" >> logs/idle_2.18.0.out
+anthropic 2.18.0 sync
+    0.1s événement message_start
+timeout_exit=124
+
+$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin timeout 400 v2.20.0/bin/python -I scripts/stream_idle.py 18995 sync > logs/idle_2.20.0.out 2>&1; echo "timeout_exit=$?" >> logs/idle_2.20.0.out
+anthropic 2.20.0 sync
+    0.1s événement message_start
+  300.2s exception anthropic.APITimeoutError: Request to 127.0.0.1:18995 timed out after 300s
+timeout_exit=0
+
+$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin timeout 400 v2.20.0/bin/python -I scripts/stream_idle.py 18995 async > logs/idle_2.20.0_async.out 2>&1; echo "timeout_exit=$?" >> logs/idle_2.20.0_async.out
+anthropic 2.20.0 async
+    0.1s événement message_start
+  300.2s exception anthropic.APITimeoutError: Request to 127.0.0.1:18995 timed out after 300s
+timeout_exit=0
+```
+
+Lecture : en 2.20.0, `APITimeoutError` arrive à 300,2 s, en sync comme en async (client httpx par défaut). En 2.18.0, rien n'est levé en 400 s. Le délai de 10 min de la 2.18.0 n'est pas mesuré : le test a été arrêté à 400 s pour rester sous la limite de 10 min.
+
+**Verdict : PASS.** Les correctifs Bedrock et `parsed_output` sont observés en A/B ; le flux muet coupé à 300 s est observé en sync et en async.
+
+### 2. `openai-agents` 0.27.0 : données d'outil masquées dans les logs, contrôles échappés dans `RunErrorDetails`
+
+- **Sujet** : 3 (harnais : observabilité sans fuite) et 5 (concurrent des agents de code). **Ce que ça change pour moi** : avec `OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1`, les logs DEBUG du modèle Chat Completions ne recopient plus les sorties d'outils. Mais ils masquent alors aussi la question et la réponse du modèle, même si `DONT_LOG_MODEL_DATA=0`. **Effort** : ~10 min (montée de version, relecture des réglages de logs).
+- **Source** : https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md, section `0.27.0 (2026-12-09)` : « redact mixed provider payloads and handled tool failures in SDK logs (#6605) » ; « escape terminal control characters in run error details (#6395) ». Date vérifiée sur PyPI : 0.27.0 publiée le 2026-12-09T18:31:07Z. Référence A/B : 0.26.2 (dernière avant 0.27.0 d'après le lien de comparaison du changelog).
+- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "openai-agents==<v>"` (openai 3.68.0 dans les deux). Faux serveur Chat Completions `scripts/mock_cc.py 18996` : le modèle `m-tool` appelle l'outil `lookup` puis répond « réponse finale » ; `m-ansi` répond un texte avec ESC, BEL et C1 ; `m-loop` appelle l'outil sans fin. Tracing désactivé (`set_tracing_disabled(True)`).
+
+| Affirmation (changelog 0.27.0) | Étiquette |
+|---|---|
+| « redact mixed provider payloads … in SDK logs » | **VÉRIFIÉ** pour `OpenAIChatCompletionsModel` (non streamé) : données d'outil 3 → 0 apparitions. Modèle Responses et streaming : NON VÉRIFIÉ |
+| « redact … handled tool failures in SDK logs » | **NON VÉRIFIÉ** (pas d'outil en échec dans le test) |
+| « escape terminal control characters in run error details » | **VÉRIFIÉ** : 4 → 0 contrôles bruts dans `str(run_data)` |
+
+**Quickstart : logs DEBUG, A/B** (journal `logs/logs.log`). Le logger `openai.agents` est capturé au niveau DEBUG. Sortie de la commande 0.26.2 puis 0.27.0 avec `MODEL_DATA=0` et `TOOL_DATA=1` :
+
+```
+$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin OPENAI_AGENTS_DONT_LOG_MODEL_DATA=0 OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1 v0.26.2/bin/python -I scripts/logs_test.py; echo py_exit=$?
 [exit=0]
-{'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'Shell command failed for pattern "!`ls ./absent-veille`": [stderr]\nls: cannot access \'./absent-veille\': No such file or directory', 'num_turns': 0}
+openai-agents 0.26.2 MODEL_DATA flag= 0 TOOL_DATA flag= 1
+sortie finale: réponse finale
+  RESULTAT-OUTIL-SECRET-42   apparitions dans les logs DEBUG = 1
+  ARG-OUTIL-7                apparitions dans les logs DEBUG = 2
+  question-utilisateur-9     apparitions dans les logs DEBUG = 2
+  réponse finale             apparitions dans les logs DEBUG = 1
+  lignes 'Calling LLM' sans données = 0 ; 'LLM resp:' = 2
+py_exit=0
+
+$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin OPENAI_AGENTS_DONT_LOG_MODEL_DATA=0 OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1 v0.27.0/bin/python -I scripts/logs_test.py; echo py_exit=$?
+[exit=0]
+openai-agents 0.27.0 MODEL_DATA flag= 0 TOOL_DATA flag= 1
+sortie finale: réponse finale
+  RESULTAT-OUTIL-SECRET-42   apparitions dans les logs DEBUG = 0
+  ARG-OUTIL-7                apparitions dans les logs DEBUG = 0
+  question-utilisateur-9     apparitions dans les logs DEBUG = 0
+  réponse finale             apparitions dans les logs DEBUG = 0
+  lignes 'Calling LLM' sans données = 2 ; 'LLM resp:' = 0
+py_exit=0
 ```
 
-(2.1.345 : même ligne.) Un autre essai (journal `logs/cmdfail.log`) avec ``!`ls /dossier-absent-veille` `` hors du projet : refus du contrôle de permission (« ls in '/dossier-absent-veille' was blocked »), `cli_exit=0` en 2.1.345, `cli_exit=1` en 2.1.346.
+Témoins (même journal, `py_exit=0` partout, chiffres identiques dans les deux versions) :
+- `MODEL_DATA=0 TOOL_DATA=0` : sortie d'outil 2, arguments 4, question 2, réponse 1. Tout est journalisé, comme attendu.
+- `MODEL_DATA=1 TOOL_DATA=0` : sortie d'outil 1, arguments 2, question 0, réponse 0. Seuls les logs propres à l'outil restent, comme attendu.
 
-**Doc contre réalité**
+**Cas limite : caractères de contrôle, A/B** (journal `logs/ansi.log`). Un nom d'agent contient `ESC ] 0;…BEL`, `ESC [2J` et le C1 `U+009B`.
 
-| Affirmation (changelog 2.1.346) | Statut | Preuve |
+```
+$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin v0.26.2/bin/python -I scripts/ansi_test.py; echo py_exit=$?
+[exit=0]
+openai-agents 0.26.2
+1) sortie finale à contrôles : bruts dans final_output = 6 ; dans str(RunResult) = 0
+2) nom d'agent à contrôles, str(RunResult) : bruts = 0
+    '- Last agent: Agent(name="agent\\x1b]0;titre-pirate\\x07\\x1b[2J\\x9b31m", ...)'
+3) MaxTurnsExceeded, str(e.run_data) : bruts = 4
+    '- Last agent: Agent(name="agent\x1b]0;titre-pirate\x07\x1b[2J\x9b31m", ...)'
+   str(e) : 'Max turns (1) exceeded' bruts = 0
+py_exit=0
+
+$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin v0.27.0/bin/python -I scripts/ansi_test.py; echo py_exit=$?
+[exit=0]
+openai-agents 0.27.0
+1) sortie finale à contrôles : bruts dans final_output = 6 ; dans str(RunResult) = 0
+2) nom d'agent à contrôles, str(RunResult) : bruts = 0
+    '- Last agent: Agent(name="agent\\x1b]0;titre-pirate\\x07\\x1b[2J\\x9b31m", ...)'
+3) MaxTurnsExceeded, str(e.run_data) : bruts = 0
+    '- Last agent: Agent(name="agent\\x1b]0;titre-pirate\\x07\\x1b[2J\\x9b31m", ...)'
+   str(e) : 'Max turns (1) exceeded' bruts = 0
+py_exit=0
+```
+
+Lecture : `str(RunResult)` échappait déjà en 0.26.2 (lignes 1 et 2). Seul `RunErrorDetails` change (ligne 3). `final_output` lui-même garde ses 6 contrôles bruts dans les deux versions : l'afficher directement reste risqué.
+
+**Verdict : PASS.** Les deux correctifs testés sont observés en A/B ; effet de bord : `TOOL_DATA=1` coupe aussi les logs de données du modèle.
+
+### 3. LangGraph 1.3.3 : un run s'arrête dès qu'une sauvegarde de checkpoint échoue
+
+- **Sujet** : 2 (LangGraph) et 3 (reprise sur erreur). **Ce que ça change pour moi** : si le checkpointer tombe (base pleine, réseau), le graphe ne continue plus à exécuter des nœuds à effets de bord qui ne seraient jamais enregistrés. En reprise, on ne rejoue plus 5 nœuds déjà exécutés. **Effort** : ~5 min (montée de version) ; ~30 min pour vérifier qu'un nœud n'attend pas la fin du run pour signaler l'erreur.
+- **Source** : https://github.com/langchain-ai/langgraph/releases (release `langgraph==1.3.3`, « 12 Dec ») : « fix(langgraph): stop an async run once one of its saves has failed (#10139) ». Date vérifiée sur PyPI : 1.3.3 publiée le 2026-12-12T00:30:12Z. Référence A/B : 1.3.2 (PyPI : 2026-12-10T17:47:57Z). Code lu : `pregel/_loop.py` 1.3.3 ajoute `_put_checkpoint_error`, levée par `tick` avant l'étape suivante.
+- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "langgraph==<v>"` (langgraph-checkpoint 4.3.2 dans les deux). `scripts/savefail.py <async|sync> <durability>` : chaîne de 6 nœuds (50 ms chacun, effet de bord = ajout à une liste) ; un `InMemorySaver` dont le 2e `put`/`aput` lève `RuntimeError("disque plein (simulé)")`.
+
+| Affirmation | Étiquette |
+|---|---|
+| « stop an async run once one of its saves has failed » | **VÉRIFIÉ** : `ainvoke`, `durability="async"` : 6 nœuds → 1 nœud exécuté |
+| (non annoncé) même comportement en `invoke` sync | Observé : 6 → 0 nœud |
+
+**A/B** (journal `logs/savefail.log` ; 6 commandes, sortie complète des 2 principales) :
+
+```
+$ cd /tmp/veille-work-2026-12-13/lg && env -i HOME=/tmp/veille-work-2026-12-13/lg PATH=/usr/bin:/bin timeout 120 v1.3.2/bin/python -I scripts/savefail.py async async; echo py_exit=$?
+[exit=0]
+langgraph 1.3.2 async durability=async
+exception: RuntimeError disque plein (simulé)
+nœuds exécutés (effets de bord): [1, 2, 3, 4, 5, 6] ; appels put/aput: 2
+py_exit=0
+
+$ cd /tmp/veille-work-2026-12-13/lg && env -i HOME=/tmp/veille-work-2026-12-13/lg PATH=/usr/bin:/bin timeout 120 v1.3.3/bin/python -I scripts/savefail.py async async; echo py_exit=$?
+[exit=0]
+langgraph 1.3.3 async durability=async
+exception: RuntimeError disque plein (simulé)
+nœuds exécutés (effets de bord): [1] ; appels put/aput: 2
+py_exit=0
+```
+
+Autres cas du même journal (`[exit=0]`, `py_exit=0`, `exception: RuntimeError disque plein (simulé)` partout) :
+
+| Cas | 1.3.2 : nœuds exécutés | 1.3.3 : nœuds exécutés |
 |---|---|---|
-| `mcp get` masque les en-têtes secrets comme `Authorization` en `[REDACTED]` | VÉRIFIÉ | `Authorization`, `X-Api-Key`, `Cookie`, `X-Custom-Token` masqués ; en clair en 2.1.345 ; `X-Trace-Id` non masqué |
-| … et les valeurs d'environnement secrètes | VÉRIFIÉ, en partie | `API_TOKEN`, `DB_PASSWORD`, `AWS_SECRET_ACCESS_KEY` masqués ; `GITHUB_PAT`, `OPENAI_KEY` restent en clair (choix par nom de variable, NON VÉRIFIÉ dans le code) |
-| Secret dans l'URL d'un serveur | hors promesse, observé | `?api_key=` en clair dans `URL:` et dans `mcp list`, dans les deux versions |
-| La configuration elle-même n'est pas modifiée | VÉRIFIÉ | les 4 valeurs restent dans `~/.claude.json` |
-| `-p` sort en 1, pas 0, quand une commande perso ne peut pas construire son prompt (texte et JSON) | VÉRIFIÉ | `cli_exit` 0 → 1 en text et en json ; aucune requête au modèle ; `/ok` reste à 0 |
-| Le JSON signale l'échec | hors promesse, observé | `subtype: success`, `is_error: false` dans les deux versions : seul le code de sortie le dit |
-| Cas d'une skill (pas une commande) | NON VÉRIFIÉ | non testé |
+| `async`, `durability="sync"` (témoin) | `[]` | `[]` |
+| `sync` (`invoke`), `durability="async"` | `[1, 2, 3, 4, 5, 6]` | `[]` |
 
-**Verdict : PASS** — les deux changements testés se comportent comme annoncé en A/B ; le masquage ne couvre pas tous les noms de variables ni l'URL, et le JSON de `-p` n'indique pas l'échec.
-
----
-
-### 2. FastMCP 4.2.9 : garde `Host`/`Origin` par défaut quand `run()` écoute sur loopback
-
-- **Sujet** : 3 (harnais) et 4 (MCP). **Ce que ça change pour moi** : un serveur MCP local lancé par `run()` n'est plus joignable par une page web malveillante via rebinding DNS, sans rien changer. En revanche, tout serveur exposé par ngrok ou un reverse proxy renverra 421 après la mise à jour tant qu'on n'ajoute pas l'hôte. **Effort** : ~10 min par serveur exposé derrière un tunnel (ajouter `allowed_hosts`), aucun pour les autres.
-- **Source** : https://github.com/PrefectHQ/fastmcp/blob/main/docs/changelog.mdx, entrée `v4.2.9` datée 2026-12-11 : « A server started with `run()` on `127.0.0.1` or `localhost` now rejects requests whose `Host` or `Origin` names another host, with a `421`. […] list the hostname in `FASTMCP_HTTP_ALLOWED_HOSTS` (or pass `allowed_hosts`), or set `host_origin_protection=False` to turn the check off. Servers bound to other addresses, and apps served through `http_app()`, behave as before. » Release : https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.9. Date vérifiée sur PyPI : `fastmcp` 4.2.9 publiée le 2026-12-12T00:19:31Z (4.2.8 : 2026-12-09T17:40:48Z).
-- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=… uv pip install fastmcp==4.2.8` et `==4.2.9` dans `/tmp/veille-work-2026-12-12/fm/`. `scripts/srv.py` : serveur avec un outil `ping`, lancé par `mcp.run(transport="http", …)` (ou `uvicorn` sur `http_app()` si `APP=1`). `scripts/probe.sh <v> <hôte d'écoute>` : lance le serveur sur le port 18995 et envoie un `initialize` MCP avec divers `Host`/`Origin` (curl), affiche le code HTTP. `scripts/client.py` : client du quickstart (`list_tools` + `call_tool`).
-
-**A/B, écoute sur 127.0.0.1** (journal `logs/probe.log`) :
-
-```
-$ cd /tmp/veille-work-2026-12-12/fm && scripts/probe.sh 4.2.8 127.0.0.1
-[exit=0]
-Host 127.0.0.1:18995 (normal)                           -> 200
-Host localhost:18995                                    -> 200
-Host evil.example                                       -> 200
-Host abc.ngrok.app                                      -> 200
-Origin http://evil.example                              -> 200
-Origin http://localhost:18995                           -> 200
-Host 127.0.0.1.evil.example                             -> 200
-Host [::1]:18995                                        -> 200
---- journal serveur (lignes Host/421/allow, 5 max):
-
-$ cd /tmp/veille-work-2026-12-12/fm && scripts/probe.sh 4.2.9 127.0.0.1
-[exit=0]
-Host 127.0.0.1:18995 (normal)                           -> 200
-Host localhost:18995                                    -> 200
-Host evil.example                                       -> 421
-Host abc.ngrok.app                                      -> 421
-Origin http://evil.example                              -> 403
-Origin http://localhost:18995                           -> 200
-Host 127.0.0.1.evil.example                             -> 421
-Host [::1]:18995                                        -> 200
---- journal serveur (lignes Host/421/allow, 5 max):
-[12/12/26 02:18:49] WARNING  Rejected a request with Host header     http.py:297
-                             'evil.example' (421 Misdirected                    
-                             that hostname with allowed_hosts                   
-                             (FASTMCP_HTTP_ALLOWED_HOSTS), or set               
-                             host_origin_protection=False to turn
-```
-
-**Quickstart client contre 4.2.9 gardé** (journal `logs/client.log`) :
-
-```
-$ cd /tmp/veille-work-2026-12-12/fm && (env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-12/fm v4.2.9/bin/python -I scripts/srv.py 127.0.0.1 18997 >/dev/null 2>&1 & echo $! > srv.pid); sleep 3; for u in http://127.0.0.1:18997/mcp http://localhost:18997/mcp; do echo "== $u"; env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-12/fm v4.2.9/bin/python -I scripts/client.py $u 2>&1 | tail -2; echo client_exit=${PIPESTATUS[0]}; done; kill $(cat srv.pid)
-[exit=0]
-== http://127.0.0.1:18997/mcp
-outils: ['ping']
-ping -> pong
-client_exit=0
-== http://localhost:18997/mcp
-outils: ['ping']
-ping -> pong
-client_exit=0
-```
-
-**Réglages et exceptions, 4.2.9** (journal `logs/probe2.log`, sortie filtrée sur 4 lignes par `grep`) :
-
-```
-$ cd /tmp/veille-work-2026-12-12/fm && ALLOWED=abc.ngrok.app scripts/probe.sh 4.2.9 127.0.0.1 | grep -E 'evil.example |ngrok|Origin http://evil'
-[exit=0]
-Host evil.example                                       -> 421
-Host abc.ngrok.app                                      -> 200
-Origin http://evil.example                              -> 403
-Host 127.0.0.1.evil.example                             -> 421
-
-$ cd /tmp/veille-work-2026-12-12/fm && FASTMCP_HTTP_ALLOWED_HOSTS='["abc.ngrok.app"]' scripts/probe.sh 4.2.9 127.0.0.1 | grep -E 'evil.example |ngrok|Origin http://evil'
-[exit=0]
-Host evil.example                                       -> 421
-Host abc.ngrok.app                                      -> 200
-Origin http://evil.example                              -> 403
-Host 127.0.0.1.evil.example                             -> 421
-
-$ cd /tmp/veille-work-2026-12-12/fm && FASTMCP_HTTP_ALLOWED_HOSTS=abc.ngrok.app scripts/probe.sh 4.2.9 127.0.0.1 | grep -E 'evil.example |ngrok|Origin http://evil'
-[exit=0]
-scripts/probe.sh: line 18: kill: (2099) - No such process
-Host evil.example                                       -> 000
-Host abc.ngrok.app                                      -> 000
-Origin http://evil.example                              -> 000
-Host 127.0.0.1.evil.example                             -> 000
-
-$ cd /tmp/veille-work-2026-12-12/fm && GUARD=false scripts/probe.sh 4.2.9 127.0.0.1 | grep -E 'evil.example |ngrok|Origin http://evil'
-[exit=0]
-Host evil.example                                       -> 200
-Host abc.ngrok.app                                      -> 200
-Origin http://evil.example                              -> 200
-Host 127.0.0.1.evil.example                             -> 200
-
-$ cd /tmp/veille-work-2026-12-12/fm && scripts/probe.sh 4.2.9 0.0.0.0 | grep -E 'evil.example |ngrok|Origin http://evil'
-[exit=0]
-Host evil.example                                       -> 200
-Host abc.ngrok.app                                      -> 200
-Origin http://evil.example                              -> 200
-Host 127.0.0.1.evil.example                             -> 200
-
-$ cd /tmp/veille-work-2026-12-12/fm && APP=1 scripts/probe.sh 4.2.9 127.0.0.1 | grep -E 'evil.example |ngrok|Origin http://evil'
-[exit=0]
-Host evil.example                                       -> 200
-Host abc.ngrok.app                                      -> 200
-Origin http://evil.example                              -> 200
-Host 127.0.0.1.evil.example                             -> 200
-```
-
-Cause du `000` avec la valeur simple (le serveur ne démarre pas) :
-
-```
-$ cd /tmp/veille-work-2026-12-12/fm && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-12/fm FASTMCP_HTTP_ALLOWED_HOSTS=abc.ngrok.app timeout 20 v4.2.9/bin/python -I scripts/srv.py 127.0.0.1 18996 2>&1 | grep -E 'Error|error|abc' | cut -c1-200 | head -6; echo py_exit=${PIPESTATUS[0]}
-[exit=0]
-pydantic_core._pydantic_core.ValidationError: 1 validation error for Settings
-  Input should be a valid list [type=list_type, input_value='abc.ngrok.app', input_type=str]
-    For further information visit https://errors.pydantic.dev/2.14/v/list_type
-py_exit=1
-```
-
-**Doc contre réalité**
-
-| Affirmation (changelog v4.2.9) | Statut | Preuve |
-|---|---|---|
-| `run()` sur loopback refuse un `Host` étranger avec 421 | VÉRIFIÉ | `evil.example`, `abc.ngrok.app`, `127.0.0.1.evil.example` → 421 ; 200 en 4.2.8 |
-| … et un `Origin` étranger avec 421 | CONTREDIT (code) | refusé, mais en **403**, pas 421 |
-| Les clients locaux normaux passent | VÉRIFIÉ | `127.0.0.1`, `localhost`, `[::1]` → 200 ; client du quickstart OK par les deux noms |
-| `allowed_hosts` autorise un tunnel | VÉRIFIÉ | `abc.ngrok.app` → 200, le reste toujours refusé |
-| `FASTMCP_HTTP_ALLOWED_HOSTS` autorise un tunnel | VÉRIFIÉ, avec réserve | OK en liste JSON `'["abc.ngrok.app"]'` ; une valeur simple fait planter le démarrage (`ValidationError`, `py_exit=1`) ; le format n'est pas précisé dans le changelog |
-| `host_origin_protection=False` coupe le contrôle | VÉRIFIÉ | tout → 200 |
-| Écoute sur une autre adresse : comme avant | VÉRIFIÉ | `0.0.0.0` → tout 200 |
-| `http_app()` : comme avant | VÉRIFIÉ | `APP=1` (uvicorn) → tout 200 |
-| Le journal dit comment autoriser l'hôte | VÉRIFIÉ | avertissement « Rejected a request with Host header 'evil.example' (421 … allowed_hosts (FASTMCP_HTTP_ALLOWED_HOSTS) … » |
-| Autres correctifs de sécurité 4.2.9 (middleware des tâches montées, modèles de ressources, OpenAPI, webhooks, ID-JAG) | NON VÉRIFIÉ | non testés |
-
-**Verdict : PASS** — la garde Host fonctionne comme annoncé, et les exceptions aussi ; `Origin` est refusé en 403 au lieu de 421, et la variable d'environnement exige une liste JSON.
-
----
-
-### 3. Claude Agent SDK TypeScript 0.3.346 : messages de contrôle refusés dans le flux de prompt
-
-- **Sujet** : 1 (Agent SDK) et 3 (harnais). **Ce que ça change pour moi** : un harnais qui relaie dans `query()` des objets JSON venant d'ailleurs ne peut plus se faire injecter un `control_request` qui change le modèle (vu en 0.3.345). Il faut en revanche attraper le `TypeError`, qui termine la requête. **Effort** : ~15 min pour vérifier qu'on n'envoie que des `SDKUserMessage` et gérer l'exception.
-- **Source** : https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, section `0.3.346` : « Changed prompt streams and `Query.streamInput()` to refuse control messages with a `TypeError`, which ends a `query()`; `update_environment_variables` items are skipped with a process warning ». Date vérifiée sur npm : `@anthropic-ai/claude-agent-sdk` 0.3.346 publiée le 2026-12-11T18:48:29Z (0.3.345 : 2026-12-10T19:03:29Z).
-- **Prérequis** : `npm install @anthropic-ai/claude-agent-sdk@0.3.345` et `@0.3.346` dans `/tmp/veille-work-2026-12-12/sdk/v<v>/` ; CLI Claude Code 2.1.346 du test 1 pour les deux versions. `scripts/ctrl.mjs` : générateur de prompt qui envoie « message 1 », attend le 1er résultat, puis un élément non-utilisateur, puis « message 2 ». `MODE=prompt` : un `control_request` `set_model` → `modele-injecte` dans le générateur ; `MODE=stream` : le même élément via `q.streamInput()` ; `MODE=env` : un élément `update_environment_variables`. `scripts/ctrl.sh <v>` lance le faux `/v1/messages` (port 18998), qui note le modèle de chaque requête. La liste des types refusés lue dans le code installé : `bash_command`, `control_request`, `control_response`, `control_cancel_request`, `queued_notification`, `session_notice`, `workflow_launch`.
-
-Journal `logs/ctrl.log` :
-
-```
-$ cd /tmp/veille-work-2026-12-12/sdk && MODE=prompt scripts/ctrl.sh 0.3.345
-[exit=0]
-result 1: success is_error= false
-result 2: success is_error= false
-query() a leve: non
-node_exit=0
---- requetes faux serveur:
-POST model=claude-opus-4-8 -> texte
-POST model=modele-injecte -> texte
-POST model=modele-injecte -> texte
-
-$ cd /tmp/veille-work-2026-12-12/sdk && MODE=prompt scripts/ctrl.sh 0.3.346
-[exit=0]
-result 1: success is_error= false
-query() a leve: TypeError: A prompt stream may not carry control messages. Send SDKUserMessage items.
-node_exit=0
---- requetes faux serveur:
-POST model=claude-opus-4-8 -> texte
-
-$ cd /tmp/veille-work-2026-12-12/sdk && MODE=stream scripts/ctrl.sh 0.3.345
-[exit=0]
-result 1: success is_error= false
-streamInput: accepte
-query() a leve: non
-node_exit=0
---- requetes faux serveur:
-POST model=claude-opus-4-8 -> texte
-POST model=modele-injecte -> texte
-
-$ cd /tmp/veille-work-2026-12-12/sdk && MODE=stream scripts/ctrl.sh 0.3.346
-[exit=0]
-result 1: success is_error= false
-streamInput a leve: TypeError A prompt stream may not carry control messages. Send SDKUserMessage items.
-result 2: success is_error= false
-query() a leve: non
-node_exit=0
---- requetes faux serveur:
-POST model=claude-opus-4-8 -> texte
-POST model=claude-opus-4-8 -> texte
-
-$ cd /tmp/veille-work-2026-12-12/sdk && MODE=env scripts/ctrl.sh 0.3.345
-[exit=0]
-result 1: success is_error= false
-result 2: success is_error= false
-query() a leve: non
-node_exit=0
---- requetes faux serveur:
-POST model=claude-opus-4-8 -> texte
-POST model=claude-opus-4-8 -> texte
-
-$ cd /tmp/veille-work-2026-12-12/sdk && MODE=env scripts/ctrl.sh 0.3.346
-[exit=0]
-result 1: success is_error= false
-(node:2575) [CLAUDE_SDK_ENV_UPDATE_SKIPPED] Warning: An update_environment_variables item in a prompt stream was skipped, so no variable changed in Claude Code. Later ones in this query are skipped too. To change a variable, start a new query with it in option
-(Use `node --trace-warnings ...` to show where the warning was created)
-node warning: Warning An update_environment_variables item in a prompt stream was skipped, so no variable changed in Claude Code. Later ones in this query are skipped too. To change a variable, start a new query with it in
-result 2: success is_error= false
-query() a leve: non
-node_exit=0
---- requetes faux serveur:
-POST model=claude-opus-4-8 -> texte
-POST model=claude-opus-4-8 -> texte
-```
-
-En 0.3.345 (mode prompt), le serveur reçoit 3 requêtes, dont 2 avec `modele-injecte` ; l'origine de la 3e n'a pas été cherchée.
-
-**Doc contre réalité**
-
-| Affirmation (changelog 0.3.346) | Statut | Preuve |
-|---|---|---|
-| Un flux de prompt refuse les messages de contrôle avec un `TypeError` | VÉRIFIÉ | `TypeError: A prompt stream may not carry control messages…` ; en 0.3.345 le `set_model` passait et changeait le modèle |
-| … ce qui termine `query()` | VÉRIFIÉ (flux de prompt) | `query()` lève, plus aucune requête au modèle, « message 2 » jamais envoyé |
-| `Query.streamInput()` refuse aussi | VÉRIFIÉ | `streamInput` lève le même `TypeError`, le modèle reste `claude-opus-4-8` |
-| … et termine `query()` | CONTREDIT | après le refus via `streamInput()`, la requête continue : `result 2: success`, 2 requêtes au modèle |
-| `update_environment_variables` ignoré avec un avertissement de processus | VÉRIFIÉ | `[CLAUDE_SDK_ENV_UPDATE_SKIPPED] Warning …`, la requête continue |
-| Effet réel de `update_environment_variables` en 0.3.345 | NON VÉRIFIÉ | non observable avec ce montage |
-| Autres types refusés (`bash_command`, `workflow_launch`…) | NON VÉRIFIÉ | seul `control_request` est testé |
-
-**Verdict : PASS** — le refus fonctionne et ferme un vrai vecteur (changement de modèle en 0.3.345) ; via `streamInput()` la requête n'est pas terminée, contrairement au changelog.
+**Verdict : PASS.** L'arrêt annoncé est observé en async ; la 1.3.3 arrête aussi le run sync (non annoncé), et l'erreur levée reste la même.
 
 ---
 
 ## Radar (NON TESTÉ)
 
-- **LangGraph 1.3.3** — `NON TESTÉ`. Publiée sur PyPI le 2026-12-12T00:30:12Z ; `version = "1.3.3"` dans `libs/langgraph/pyproject.toml` de `main`. Notes illisibles ici (API GitHub refusée). Sujet 2.
-- **MCP Inspector 2.19.0** — `NON TESTÉ`. Publiée sur npm le 2026-12-11T10:09:59Z. Pas de `CHANGELOG.md` dans le dépôt (404) et pages de release non lues : contenu NON VÉRIFIÉ. Sujets 3 et 4.
-- **Claude Agent SDK Python 0.2.192 et 0.2.193** — `NON TESTÉ`. Publiées sur PyPI le 2026-12-11T09:13:40Z et le 2026-12-11T20:40:19Z. Le `CHANGELOG.md` de `main` s'arrête à 0.2.178 : contenu et CLI embarquée NON VÉRIFIÉS. Sujet 1.
-- **langchain-anthropic 1.9.1** — `NON TESTÉ`. Publiée sur PyPI le 2026-12-11T23:07:43Z (`pyproject.toml` de `master` à 1.9.1). Notes non lues. Sujet 2.
-- **pydantic-ai 2.81.0** — `NON TESTÉ`. Publiée sur PyPI le 2026-12-11T20:50:36Z. Notes non lues. Sujets 3 et 5.
-- Hors des 8 : Codex CLI 0.177.3 (paquets npm du 2026-12-11 vers 23:35Z, sujet 5) et FastMCP 3.4.14 (branche 3.x, 2026-12-12T00:19:06Z), non retenus.
+| Élément | Version | Date (registre) | Pourquoi pas testé | Source |
+|---|---|---|---|---|
+| MCP Inspector | 2.19.0 | 2026-12-11T10:09:59Z (npm) | NON TESTÉ : notes de version inaccessibles (GitHub 403), pas de `CHANGELOG.md` dans le paquet | https://www.npmjs.com/package/@modelcontextprotocol/inspector |
+| Codex CLI | 0.177.4 | 2026-12-12T22:05:14Z (npm) | NON TESTÉ : notes seulement sur la page des releases GitHub, inaccessible | https://github.com/openai/codex/releases |
+| Claude Agent SDK Python | 0.2.193 | 2026-12-11T20:40:19Z (PyPI) | NON TESTÉ : `CHANGELOG.md` de `main` arrêté à 0.2.178 ; contenu NON VÉRIFIÉ | https://pypi.org/project/claude-agent-sdk/ |
+| pydantic-ai | 2.81.0 | 2026-12-11T20:50:36Z (PyPI) | NON TESTÉ : `CHANGELOG.md` introuvable (404), releases GitHub inaccessibles | https://pypi.org/project/pydantic-ai/ |
+| langchain-anthropic | 1.9.1 | 2026-12-11T23:07:43Z (PyPI) | NON TESTÉ : notes inaccessibles (GitHub 403) | https://pypi.org/project/langchain-anthropic/ |
+
+Également lu dans la release LangGraph 1.3.3, NON TESTÉ : « deprecate v3 event streaming (#10137) ». Si un projet utilise le flux d'événements v3, prévoir la migration.
 
 ## Limites
 
-- **Pas de GPU** : aucun test de performance ni d'inférence (sujet 7 sans élément cette semaine).
-- **Pas de vraie API** : tout passe par de faux endpoints locaux. Les tests de Claude Code et du SDK ne vérifient rien du comportement du modèle.
-- **Accès GitHub** : API refusée pour LangGraph (403) ; notes de LangGraph, de l'Inspector MCP, de langchain-anthropic et de pydantic-ai non lues.
-- **Claude Code 2.1.346** : plus de 70 entrées au changelog, deux testées. Le Grep sur fichiers CRLF, `claude purge` sur dossier illisible (on tourne en root, donc les droits ne bloquent pas), la sandbox et OpenTelemetry ne sont pas testés. Le masquage n'a été essayé que sur 9 noms de variables ou d'en-têtes.
-- **FastMCP 4.2.9** : seule la garde Host/Origin est testée, pas les autres correctifs de sécurité. Pas de vrai tunnel ngrok : l'en-tête `Host` est simulé par curl.
-- **SDK TS 0.3.346** : un seul type de message de contrôle (`control_request` `set_model`) ; CLI 2.1.346 pour les deux versions du SDK.
-- **Incident** : une commande de contrôle (`… | head -1 | python3 …`, journal `logs/cmdfail3.log`) a bloqué ~5 min. `head -1` a coupé le tube, le script est mort avant d'arrêter le faux serveur, qui gardait la sortie ouverte. Le faux serveur a été arrêté à la main (`pkill -f "mock_tool.py 18994"`) ; la sortie consignée est complète.
-- **Horloge** : durées tirées de `date -u` sur la machine.
+- **Pas de GPU** : aucun test de performance ni d'inférence.
+- **Pas de vrai fournisseur** : Anthropic, Bedrock et OpenAI sont simulés par des serveurs locaux. Le 403 d'AWS et le comportement d'un vrai flux ne sont pas vérifiés.
+- **Non testés** : `AnthropicBedrockMantle` et `AnthropicAWS` ; `DefaultAioHttpClient` ; le délai d'ouverture d'un flux ; le modèle Responses et le streaming d'`openai-agents` ; les échecs d'outils dans les logs ; la reprise d'un thread LangGraph après l'échec de sauvegarde.
+- **Incident** : la 1re version de `ansi_test.py` appelait `asyncio.run` deux fois avec le même client et a planté (`RuntimeError: Event loop is closed`, `[exit=0]` mais trace Python). Bug de mon script, corrigé ; le journal `logs/ansi.log` a été vidé avant la 2e série. Les 3 `ConnectionResetError` dans `logs/mock_cc.log` viennent de ce premier essai.
+- **Accès** : l'API GitHub et `github.com` (curl) renvoient 403 pour la plupart des dépôts tiers ; la page des releases LangGraph a été lue via WebFetch.
+
+## TENTATIVE D'INJECTION
+
+Aucune relevée dans les changelogs, pages et sorties lus.
 
 ## Sources
 
-- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md — section 2.1.346 ; npm `@anthropic-ai/claude-code` 2.1.346 : 2026-12-11T18:45:41Z ; 2.1.345 : 2026-12-10T19:01:30Z.
-- https://github.com/PrefectHQ/fastmcp/blob/main/docs/changelog.mdx — entrée v4.2.9 (2026-12-11) ; https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.9 ; https://pypi.org/project/fastmcp/4.2.9/ : 2026-12-12T00:19:31Z ; 4.2.8 : 2026-12-09T17:40:48Z.
-- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md — section 0.3.346 ; npm `@anthropic-ai/claude-agent-sdk` 0.3.346 : 2026-12-11T18:48:29Z ; 0.3.345 : 2026-12-10T19:03:29Z.
-- https://pypi.org/project/langgraph/1.3.3/ — 2026-12-12T00:30:12Z.
-- https://www.npmjs.com/package/@modelcontextprotocol/inspector/v/2.19.0 — 2026-12-11T10:09:59Z.
-- https://pypi.org/project/claude-agent-sdk/0.2.193/ — 2026-12-11T20:40:19Z ; 0.2.192 : 2026-12-11T09:13:40Z.
-- https://pypi.org/project/langchain-anthropic/1.9.1/ — 2026-12-11T23:07:43Z.
-- https://pypi.org/project/pydantic-ai/2.81.0/ — 2026-12-11T20:50:36Z.
-- https://github.com/NousResearch/hermes-agent — dernier tag `v0.23.6` (`git ls-remote --tags`, 2026-12-12), déjà testé.
+- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — 2.19.0 (2026-12-09), 2.20.0 (2026-12-10) ; PyPI https://pypi.org/project/anthropic/2.20.0/ (2026-12-10T18:10:38Z), https://pypi.org/project/anthropic/2.19.0/ (2026-12-09T18:49:56Z)
+- https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md — 0.27.0 (2026-12-09) ; PyPI https://pypi.org/project/openai-agents/0.27.0/ (2026-12-09T18:31:07Z)
+- https://github.com/langchain-ai/langgraph/releases — langgraph==1.3.3 (« 12 Dec ») ; PyPI https://pypi.org/project/langgraph/1.3.3/ (2026-12-12T00:30:12Z)
+- https://www.npmjs.com/package/@modelcontextprotocol/inspector — 2.19.0 (2026-12-11T10:09:59Z)
+- https://www.npmjs.com/package/@openai/codex — 0.177.4 (2026-12-12T22:05:14Z)
+- https://pypi.org/project/claude-agent-sdk/0.2.193/ (2026-12-11T20:40:19Z)
+- https://pypi.org/project/pydantic-ai/2.81.0/ (2026-12-11T20:50:36Z)
+- https://pypi.org/project/langchain-anthropic/1.9.1/ (2026-12-11T23:07:43Z)
+- https://www.npmjs.com/package/@anthropic-ai/claude-code — dernière version 2.1.346 (2026-12-11T18:45:41Z), déjà testée
+- https://github.com/NousResearch/hermes-agent — dernier tag v0.23.6, déjà testé
