@@ -1,228 +1,190 @@
-# Veille IA — 2026-12-13
+# Veille IA — 2026-12-14
 
 ## TL;DR
 
-- **Run du 2026-12-13** (fenêtre du 2026-12-06 au 2026-12-13) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Tests A/B contre la version précédente, en local, avec de faux serveurs. Aucune vraie API n'a été appelée.
-- **SDK Python `anthropic` 2.20.0 (correctifs de la 2.19.0) : PASS.** Avec des identifiants AWS de 15 min, la 2.18.0 signait 3 requêtes Bedrock sur 3 avec une clé d'accès et un jeton de session de générations différentes. En 2.20.0 : 0 sur 3, en sync et en async. `parsed_output` rend maintenant `[]`, `0` et `False` au lieu de `None`. Un flux muet lève `APITimeoutError` après 300 s, contre aucune erreur en 400 s avec la 2.18.0.
-- **`openai-agents` 0.27.0 : PASS.** Avec `OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1`, la sortie et les arguments d'un outil apparaissaient encore 3 fois dans les logs DEBUG (0.26.2). En 0.27.0 : 0 fois. `str(MaxTurnsExceeded.run_data)` contenait 4 caractères de contrôle bruts (ESC, BEL, C1) : il en contient 0.
-- **LangGraph 1.3.3 : PASS.** Quand la 2e sauvegarde de checkpoint échoue, la 1.3.2 exécutait quand même les 6 nœuds puis levait l'erreur. La 1.3.3 s'arrête après 1 nœud en async, et après 0 en sync (non annoncé).
-- Pas de nouvelle version de Claude Code (2.1.346, déjà testée) ni de Hermes Agent (v0.23.6, déjà testée). Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
+- **Run du 2026-12-14** (fenêtre du 2026-12-07 au 2026-12-14) : **6 éléments détectés, 3 testés (3 PASS), 3 au Radar.** Tests A/B contre la version précédente, en local, avec de faux serveurs. Aucune vraie API n'a été appelée.
+- **`langchain-anthropic` 1.9.1 : PASS.** Un flux Claude coupé avant `message_delta`/`stop_reason` était rendu comme une réponse complète en 1.9.0 (`'Reponse partiel'`). En 1.9.1 il lève `IncompleteStreamError` en `stream`, `astream` et `invoke(streaming=True)`, et `with_retry` relance (2 requêtes, réponse complète). L'opt-out et les `base_url` personnalisées gardent l'ancien comportement.
+- **MCP Inspector 2.19.0 (CLI) : PASS.** Un `--method` non supporté est maintenant refusé avec son propre message, même si on passe aussi `--tool-name` ou `--log-level`. En 2.18.0, c'était le message sur l'option inutile qui sortait. Les refus d'arguments portent le code `usage` au lieu de `error`. Le code de sortie reste 1.
+- **pydantic-ai 2.81.0 : PASS.** Avec `MCPToolset(log_level=…)`, un serveur qui répond « Method not found » à `logging/setLevel` faisait échouer la connexion en 2.80.0 (`MCPError`). En 2.81.0, la connexion se fait avec un `UserWarning`. Les autres erreurs (-32603) remontent toujours.
+- Pas de nouvelle version de Claude Code (2.1.346), de l'Agent SDK TS (0.3.346) ni de Hermes Agent (v0.23.6), toutes déjà testées. Aucune tentative d'injection relevée. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-13/<élément>/` (`anth`, `oa`, `lg`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"` (copie de celui des runs précédents). Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** et la sortie tronquée à 40 lignes. Le code de sortie de Python est affiché à part (`py_exit=…`).
-- **Machine** : Linux x86_64, Python 3.12 dans des venvs `uv venv -p 3.12`, Python 3 système (`python3 -I`) pour les faux serveurs. Pas de GPU.
-- **Isolation** : chaque script tourne sous `env -i HOME=<répertoire temporaire> PATH=/usr/bin:/bin`. Aucune variable d'environnement de la machine n'est lue. Les valeurs `fausse-cle-test`, `AKIAFAUXGEN…`, `secret-factice-gen…`, `jeton-factice-gen…`, `RESULTAT-OUTIL-SECRET-42` sont des chaînes inventées pour le test.
-- **Détection** : versions et dates tirées des registres (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags` pour Hermes Agent). Notes lues dans les `CHANGELOG.md` officiels via `raw.githubusercontent.com` (anthropic, openai-agents) et sur la page des releases GitHub de LangGraph (lue avec WebFetch). L'API GitHub et `github.com` en curl sont refusés dans cette session (HTTP 403) pour LangGraph, MCP Inspector, pydantic-ai et LangChain.
-- **Sélection** : `anthropic` 2.20.0 (sujets 1 et 3 : Bedrock, sorties structurées, flux bloqués). `openai-agents` 0.27.0 (sujets 3 et 5 : fuite de données dans les logs, concurrent des agents de code). LangGraph 1.3.3 (sujets 2 et 3 : reprise sur erreur). Claude Code et l'Agent SDK TS n'ont rien publié depuis les versions testées hier.
-- **B5** : aucun des trois n'est dans `tested.md` à ces versions (dernières lignes : anthropic 2.18.0, openai-agents 0.26.0, LangGraph 1.3.0).
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-13/`](scripts-2026-12-13/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-13/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-13/<élément>/scripts/`, puis crée `logs/`.
-- **Durée** : installations lancées à 02:11:27 UTC, derniers tests vers 02:19 UTC (`date -u` sur la machine ; horloge NON VÉRIFIÉE face à une horloge externe). Le test de flux muet dure 5 à 7 min par construction ; tout reste sous 10 min par test et 45 min au total.
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-14/<élément>/` (`lca`, `insp`, `pai`). Les commandes passent par le wrapper `bin/run <journal> "<commande>"` (copie de celui des runs précédents). Il consigne la commande, le code de sortie `[exit=…]` **de la commande shell entière** (toujours 0 ici, car chaque commande finit par un `echo`) et la sortie tronquée à 40 lignes. Le vrai code de sortie du programme est affiché à part (`py_exit=…`, `cli_exit=…`, `pipestatus=…`).
+- **Machine** : Linux x86_64, Python 3.12 dans des venvs `uv venv -p 3.12` (uv 0.11.32), Node v22.23.5 et npm 10.9.9, Python 3 système (`python3 -I`) pour les faux serveurs MCP. Pas de GPU.
+- **Isolation** : chaque test tourne sous `env -i HOME=<répertoire de travail> PATH=…`. Aucune variable d'environnement de la machine n'est lue. `fausse-cle-test` est une chaîne inventée pour le test.
+- **Détection** : versions et dates tirées des registres (`npm view <paquet> time --json`, API JSON de PyPI, `git ls-remote --tags` pour Hermes Agent). Notes lues avec WebFetch sur les pages des releases GitHub (Inspector, langchain-anthropic, pydantic-ai, Codex, claude-agent-sdk-python) et sur la PR langchain #42365. L'API GitHub (`gh api`) renvoie 403 pour ces dépôts dans cette session.
+- **Sélection** : les 3 éléments qui avaient des notes lisibles et un correctif testable sans compte. `langchain-anthropic` 1.9.1 (sujets 2 et 3 : reprise sur erreur en LangGraph/LangChain). MCP Inspector 2.19.0 (sujets 3 et 4 : outillage MCP, CLI en CI). pydantic-ai 2.81.0 (sujets 3 et 4 : harnais concurrent, connexion MCP). Pour Inspector et pydantic-ai, j'ai choisi un correctif testable en CLI ou en Python parmi des dizaines. Les correctifs de sécurité de l'interface web d'Inspector ne sont pas testés.
+- **B5** : aucun des trois n'est dans `tested.md` à ces versions (dernières lignes : langchain-anthropic 1.9.0, mcp-inspector 2.18.0, pydantic-ai 2.77.0).
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-14/`](scripts-2026-12-14/). Pour refaire un test, copie `run` dans `/tmp/veille-work-2026-12-14/bin/` et chaque dossier dans `/tmp/veille-work-2026-12-14/<élément>/scripts/`, puis crée `logs/`.
+- **Durée** : premières installations à 02:12 UTC, derniers tests vers 02:17 UTC (`date -u` sur la machine ; horloge NON VÉRIFIÉE face à une horloge externe). Chaque test a duré moins de 2 min.
 
 ---
 
 ## Tests
 
-### 1. SDK Python `anthropic` 2.20.0 : signature Bedrock cohérente, `parsed_output` falsy, délai des flux muets
+### 1. `langchain-anthropic` 1.9.1 : un flux sans signal de fin lève `IncompleteStreamError`
 
-- **Sujet** : 1 (API Claude, Managed Agents via Bedrock) et 3 (reprise sur erreur). **Ce que ça change pour moi** : si j'appelle Claude via Bedrock avec un rôle assumé à courte durée, passer en ≥ 2.19.0 supprime des 403 intermittents. Un flux bloqué échoue en 5 min au lieu de 10, ce qui raccourcit la détection d'une veille ou d'un agent figé. **Effort** : ~5 min (montée de version) ; ~15 min pour relire le code qui testait `if msg.parsed_output:`.
-- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, sections `2.19.0 (2026-12-09)` et `2.20.0 (2026-12-10)`. Dates vérifiées sur PyPI : 2.19.0 publiée le 2026-12-09T18:49:56Z, 2.20.0 le 2026-12-10T18:10:38Z. Version testée : 2.20.0 (la 2.20.0 n'apporte que des ajouts d'API et de docs ; les correctifs testés viennent de la 2.19.0). Référence A/B : 2.18.0.
-- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "anthropic[bedrock]==<v>"` pour 2.18.0 et 2.20.0 (botocore 1.44.23 dans les deux). Faux serveur `scripts/mock.py 18995 logs/bedrock_headers.jsonl` : `/v1/messages` renvoie un texte choisi par le nom du modèle ; en flux, il envoie `message_start` puis se tait ; `/model/…/invoke` enregistre les en-têtes `Authorization` et `X-Amz-Security-Token`.
+- **Sujet** : 2 (LangGraph/LangChain) et 3 (reprise sur erreur). **Ce que ça change pour moi** : un agent LangGraph sur Claude ne prend plus une réponse coupée par le réseau pour une réponse finale. Il faut traiter cette exception (relance) là où l'agent streame. **Effort** : ~10 min (montée de version + `with_retry` ou gestion de l'exception) ; ~30 min pour vérifier les passerelles avec `base_url`, qui ne sont pas couvertes.
+- **Source** : https://github.com/langchain-ai/langchain/releases/tag/langchain-anthropic%3D%3D1.9.1 (« feat(anthropic): require a finish signal by default on Anthropic's own API (#42365) ») et https://github.com/langchain-ai/langchain/pull/42365 (fusionnée le 2026-12-10, selon la page). Date vérifiée sur PyPI : 1.9.1 publiée le 2026-12-11T23:07:43Z. Référence A/B : 1.9.0.
+- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "langchain-anthropic==<v>" "langchain-core==1.9.4"` pour 1.9.0 et 1.9.1. Résultat : anthropic 2.20.0, httpx 0.29.0 dans les deux venvs ; 1.9.1 exige `langchain-core>=1.9.4` (métadonnées PyPI). Le faux serveur est un `httpx2.MockTransport` passé en `http_client`/`http_async_client`. L'URL de base par défaut est donc conservée (`api.anthropic.com`), et la PR dit que la vérification reste active dans ce cas. Le flux simulé envoie `message_start`, `content_block_start` et un delta `"Reponse partiel"`, puis se ferme (scénarios `trunc_*`). Le scénario `full_*` envoie aussi la suite, `message_delta` (`stop_reason: end_turn`) et `message_stop`.
 
 **Affirmations de la doc et résultat**
 
-| Affirmation (changelog 2.19.0) | Étiquette |
+| Affirmation (PR #42365) | Étiquette |
 |---|---|
-| « `AnthropicBedrock`, `AnthropicBedrockMantle` et `AnthropicAWS` could sign a request with an access key, secret key and session token from different renewals » ; corrigé (« sign each request with one snapshot ») | **VÉRIFIÉ** pour `AnthropicBedrock` sync et async (3/3 mélangées → 0/3). `AnthropicBedrockMantle` et `AnthropicAWS` : NON VÉRIFIÉ |
-| « AWS refuses with a 403 » | **NON VÉRIFIÉ** (pas de vrai AWS ; seul le mélange des générations est observé) |
-| « return an answer that parses to `[]`, `0` or `False` from `parsed_output` instead of `None` » | **VÉRIFIÉ** (`messages.parse`, sync) |
-| « a stream that sends nothing for 5 minutes now raises `anthropic.APITimeoutError`. It used to take 10 minutes » | **VÉRIFIÉ** pour 2.20.0 (300,2 s, sync et async). « It used to take 10 minutes » : **NON VÉRIFIÉ** (2.18.0 toujours bloquée à 400 s, arrêtée là) |
-| « `DefaultAioHttpClient` is unchanged » ; « Opening the stream still has 10 minutes » | **NON VÉRIFIÉ** (non testés) |
+| ChatAnthropic « raises a retryable `IncompleteStreamError` » quand un flux finit sans stop reason, au lieu de rendre la réponse partielle | **VÉRIFIÉ** en `stream`, `astream`, `invoke(streaming=True)` (1.9.0 : texte partiel rendu, `stop_reason=None`) |
+| « retryable » | **VÉRIFIÉ** : `is_retryable = True` dans `langchain_core/exceptions.py`, et `with_retry(stop_after_attempt=2)` fait 2 requêtes et rend la réponse complète (1.9.0 : 1 requête, réponse partielle rendue) |
+| « Set `require_finish_signal=False` to turn it off » | **VÉRIFIÉ** (texte partiel rendu, pas d'exception) |
+| Active avec l'URL par défaut et un `http_client` personnalisé | **VÉRIFIÉ** |
+| Désactivée avec une `base_url` personnalisée ou `ANTHROPIC_BASE_URL` | **VÉRIFIÉ** (les deux : texte partiel rendu en 1.9.1) |
+| Désactivée avec `client`/`async_client` personnalisés, Bedrock, Vertex, Foundry, `ChatAnthropicBedrock`… ; active derrière la passerelle LangSmith ; `stream_events` v3 | **NON VÉRIFIÉ** (non testés) |
+| Un flux complet n'est pas affecté | **VÉRIFIÉ** (`'Reponse partielle complete.'`, `end_turn`, dans les deux versions) |
 
-**Quickstart : `parsed_output`, A/B** (journal `logs/parse.log`)
+**Commandes et sorties** (extraits de `logs/finish.log`, chaque bloc = une commande `bin/run`)
 
 ```
-$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin v2.18.0/bin/python -I scripts/parse.py; echo py_exit=$?
+$ env -i HOME=/tmp/veille-work-2026-12-14/lca PATH=/usr/bin:/bin v1.9.0/bin/python -I scripts/finish.py trunc_stream; echo py_exit=$?
 [exit=0]
-anthropic 2.18.0
-m-list   texte='[]'     bloc.parsed_output=[]       message.parsed_output=None
-m-zero   texte='0'      bloc.parsed_output=0        message.parsed_output=None
-m-false  texte='false'  bloc.parsed_output=False    message.parsed_output=None
-m-one    texte='1'      bloc.parsed_output=1        message.parsed_output=1
-m-full   texte='[1,2]'  bloc.parsed_output=[1, 2]   message.parsed_output=[1, 2]
+langchain-anthropic 1.9.0 | scenario trunc_stream
+RESULT text= 'Reponse partiel' stop_reason= None
+requetes HTTP = 1 hote = api.anthropic.com
 py_exit=0
 
-$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin v2.20.0/bin/python -I scripts/parse.py; echo py_exit=$?
+$ env -i HOME=/tmp/veille-work-2026-12-14/lca PATH=/usr/bin:/bin v1.9.1/bin/python -I scripts/finish.py trunc_stream; echo py_exit=$?
 [exit=0]
-anthropic 2.20.0
-m-list   texte='[]'     bloc.parsed_output=[]       message.parsed_output=[]
-m-zero   texte='0'      bloc.parsed_output=0        message.parsed_output=0
-m-false  texte='false'  bloc.parsed_output=False    message.parsed_output=False
-m-one    texte='1'      bloc.parsed_output=1        message.parsed_output=1
-m-full   texte='[1,2]'  bloc.parsed_output=[1, 2]   message.parsed_output=[1, 2]
+langchain-anthropic 1.9.1 | scenario trunc_stream
+EXCEPTION langchain_core.exceptions.IncompleteStreamError mro= ['IncompleteStreamError', 'ModelError', 'LangChainException', 'Exception', 'BaseException'] | ChatAnthropic stream ended without a finish signal, so the response may be incomplete. If this model doesn't send a finish reason, set `require_finish_signal=False`.
+requetes HTTP = 1 hote = api.anthropic.com
 py_exit=0
 ```
 
-**Cas d'usage : identifiants AWS renouvelés, A/B** (journal `logs/bedrock.log`). Le profil `veille` de `awshome/config` utilise `credential_process = scripts/creds.sh awshome/gen.txt`. Chaque appel du script rend une nouvelle génération d'identifiants valables 900 s, comme le rôle assumé décrit dans le changelog. botocore les renouvelle donc à chaque lecture. `scripts/check_hdr.py` compare la génération de l'`AccessKeyId` de `Authorization` et celle du jeton de session. Sortie de la 1re et de la 3e commande ; les runs async donnent les mêmes chiffres (2.18.0 : 13 générations, 3 mélangées ; 2.20.0 : 4 générations, 3 cohérentes).
+Les autres scénarios ont la même commande, avec un autre argument (`py_exit=0` partout, car le script capture l'exception) :
+
+| Scénario | 1.9.0 | 1.9.1 |
+|---|---|---|
+| `full_stream` | `RESULT text= 'Reponse partielle complete.' stop_reason= end_turn` | idem |
+| `trunc_astream` | `RESULT text= 'Reponse partiel'` | `EXCEPTION langchain_core.exceptions.IncompleteStreamError …` |
+| `trunc_invoke_streaming` | `RESULT text= 'Reponse partiel' stop_reason= None` | `EXCEPTION langchain_core.exceptions.IncompleteStreamError …` |
+| `trunc_optout` (`require_finish_signal=False`) | `RESULT text= 'Reponse partiel' stop_reason= None` | idem |
+| `trunc_baseurl` (`base_url=https://passerelle.example.test`) | `RESULT text= 'Reponse partiel' …`, `hote = passerelle.example.test` | idem |
 
 ```
-$ cd /tmp/veille-work-2026-12-13/anth && rm -f logs/bedrock_headers.jsonl awshome/gen.txt && env -i HOME=/tmp/veille-work-2026-12-13/anth/awshome PATH=/usr/bin:/bin AWS_CONFIG_FILE=/tmp/veille-work-2026-12-13/anth/awshome/config AWS_SHARED_CREDENTIALS_FILE=/dev/null v2.18.0/bin/python -I scripts/bedrock.py 3 sync; echo py_exit=$?; echo generations_emises=$(cat awshome/gen.txt); python3 -I scripts/check_hdr.py logs/bedrock_headers.jsonl
+$ env -i HOME=/tmp/veille-work-2026-12-14/lca PATH=/usr/bin:/bin ANTHROPIC_BASE_URL=https://passerelle-env.example.test v1.9.1/bin/python -I scripts/finish.py trunc_stream; echo py_exit=$?
 [exit=0]
-anthropic 2.18.0 sync
-3 requêtes OK
+langchain-anthropic 1.9.1 | scenario trunc_stream
+RESULT text= 'Reponse partiel' stop_reason= None
+requetes HTTP = 1 hote = passerelle-env.example.test
 py_exit=0
-generations_emises=13
-AccessKeyId gen005  jeton gen003  MÉLANGÉ
-AccessKeyId gen009  jeton gen007  MÉLANGÉ
-AccessKeyId gen013  jeton gen011  MÉLANGÉ
-cohérentes=0 mélangées=3
 
-$ cd /tmp/veille-work-2026-12-13/anth && rm -f logs/bedrock_headers.jsonl awshome/gen.txt && env -i HOME=/tmp/veille-work-2026-12-13/anth/awshome PATH=/usr/bin:/bin AWS_CONFIG_FILE=/tmp/veille-work-2026-12-13/anth/awshome/config AWS_SHARED_CREDENTIALS_FILE=/dev/null v2.20.0/bin/python -I scripts/bedrock.py 3 sync; echo py_exit=$?; echo generations_emises=$(cat awshome/gen.txt); python3 -I scripts/check_hdr.py logs/bedrock_headers.jsonl
+$ env -i HOME=/tmp/veille-work-2026-12-14/lca PATH=/usr/bin:/bin v1.9.0/bin/python -I scripts/retry.py; echo py_exit=$?
 [exit=0]
-anthropic 2.20.0 sync
-3 requêtes OK
+langchain-anthropic 1.9.0
+RESULT text= 'essai1' | requetes HTTP = 1
 py_exit=0
-generations_emises=4
-AccessKeyId gen002  jeton gen002  cohérent
-AccessKeyId gen003  jeton gen003  cohérent
-AccessKeyId gen004  jeton gen004  cohérent
-cohérentes=3 mélangées=0
+
+$ env -i HOME=/tmp/veille-work-2026-12-14/lca PATH=/usr/bin:/bin v1.9.1/bin/python -I scripts/retry.py; echo py_exit=$?
+[exit=0]
+langchain-anthropic 1.9.1
+RESULT text= 'essai2' | requetes HTTP = 2
+py_exit=0
 ```
 
-**Cas limite : flux muet après `message_start`, A/B** (sorties `logs/idle_<v>.out`). Lancées en tâche de fond avec un plafond `timeout 400`, sans `timeout` côté client, `max_retries=0`. Ces commandes n'ont pas été passées par `run` : la ligne `timeout_exit` donne le code de sortie de `timeout` (124 = processus tué au bout de 400 s).
+**Incident** : la 1re série passait un `httpx.Client`. Les 12 appels ont échoué avec `TypeError: Invalid http_client argument; httpx.Client is from the httpx package, but this SDK uses httpx2. Use httpx2.Client instead.` (anthropic 2.20.0, `py_exit=0`, 0 requête). J'ai corrigé le script (`import httpx2 as httpx`, httpx2 2.18.1) et vidé le journal avant de relancer. À retenir : avec anthropic 2.20.0, un `http_client` personnalisé doit être un client `httpx2`.
 
-```
-$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin timeout 400 v2.18.0/bin/python -I scripts/stream_idle.py 18995 sync > logs/idle_2.18.0.out 2>&1; echo "timeout_exit=$?" >> logs/idle_2.18.0.out
-anthropic 2.18.0 sync
-    0.1s événement message_start
-timeout_exit=124
+**Verdict : PASS.** Un flux coupé lève désormais une exception relançable au lieu de rendre une réponse tronquée. L'opt-out et les exclusions annoncées (`base_url`, `ANTHROPIC_BASE_URL`) se comportent comme le dit la PR.
 
-$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin timeout 400 v2.20.0/bin/python -I scripts/stream_idle.py 18995 sync > logs/idle_2.20.0.out 2>&1; echo "timeout_exit=$?" >> logs/idle_2.20.0.out
-anthropic 2.20.0 sync
-    0.1s événement message_start
-  300.2s exception anthropic.APITimeoutError: Request to 127.0.0.1:18995 timed out after 300s
-timeout_exit=0
+---
 
-$ cd /tmp/veille-work-2026-12-13/anth && env -i HOME=/tmp/veille-work-2026-12-13/anth PATH=/usr/bin:/bin timeout 400 v2.20.0/bin/python -I scripts/stream_idle.py 18995 async > logs/idle_2.20.0_async.out 2>&1; echo "timeout_exit=$?" >> logs/idle_2.20.0_async.out
-anthropic 2.20.0 async
-    0.1s événement message_start
-  300.2s exception anthropic.APITimeoutError: Request to 127.0.0.1:18995 timed out after 300s
-timeout_exit=0
-```
+### 2. MCP Inspector 2.19.0 (CLI) : `--method` non supporté refusé en premier, code `usage`
 
-Lecture : en 2.20.0, `APITimeoutError` arrive à 300,2 s, en sync comme en async (client httpx par défaut). En 2.18.0, rien n'est levé en 400 s. Le délai de 10 min de la 2.18.0 n'est pas mesuré : le test a été arrêté à 400 s pour rester sous la limite de 10 min.
+- **Sujet** : 3 (harnais, CI) et 4 (MCP). **Ce que ça change pour moi** : un script de CI qui distingue les fautes de frappe des erreurs serveur peut tester `error.code == "usage"`. Le code de sortie (1) ne permet pas de faire la différence. **Effort** : ~5 min (épingler 2.19.0 dans les scripts de CI) ; ~15 min si un script lit `error.code`.
+- **Source** : https://github.com/modelcontextprotocol/inspector/releases/tag/2.19.0, avec les entrées « Report every command-line refusal with envelope code "usage" » (#3177) et « CLI: refuse an unsupported --method before its method-specific flags » (#3192). Page lue avec WebFetch, datée du « 11 Dec » sans année. Date vérifiée sur npm : 2.19.0 publiée le 2026-12-11T10:09:59Z. Référence A/B : 2.18.0 (npm, 2026-12-05T03:44:25Z).
+- **Prérequis** : `mkdir n<v> && cd n<v> && npm init -y && npm install @modelcontextprotocol/inspector@<v>` pour 2.18.0 et 2.19.0. Serveur MCP stdio minimal `scripts/srv.py <journal>`, écrit à la main (JSON-RPC ligne par ligne, un outil `echo`). Il écrit `SPAWN` au démarrage et `RECV <méthode>` pour chaque message reçu.
 
-**Verdict : PASS.** Les correctifs Bedrock et `parsed_output` sont observés en A/B ; le flux muet coupé à 300 s est observé en sync et en async.
+**Affirmations de la doc et résultat**
 
-### 2. `openai-agents` 0.27.0 : données d'outil masquées dans les logs, contrôles échappés dans `RunErrorDetails`
-
-- **Sujet** : 3 (harnais : observabilité sans fuite) et 5 (concurrent des agents de code). **Ce que ça change pour moi** : avec `OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1`, les logs DEBUG du modèle Chat Completions ne recopient plus les sorties d'outils. Mais ils masquent alors aussi la question et la réponse du modèle, même si `DONT_LOG_MODEL_DATA=0`. **Effort** : ~10 min (montée de version, relecture des réglages de logs).
-- **Source** : https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md, section `0.27.0 (2026-12-09)` : « redact mixed provider payloads and handled tool failures in SDK logs (#6605) » ; « escape terminal control characters in run error details (#6395) ». Date vérifiée sur PyPI : 0.27.0 publiée le 2026-12-09T18:31:07Z. Référence A/B : 0.26.2 (dernière avant 0.27.0 d'après le lien de comparaison du changelog).
-- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "openai-agents==<v>"` (openai 3.68.0 dans les deux). Faux serveur Chat Completions `scripts/mock_cc.py 18996` : le modèle `m-tool` appelle l'outil `lookup` puis répond « réponse finale » ; `m-ansi` répond un texte avec ESC, BEL et C1 ; `m-loop` appelle l'outil sans fin. Tracing désactivé (`set_tracing_disabled(True)`).
-
-| Affirmation (changelog 0.27.0) | Étiquette |
+| Affirmation (release 2.19.0) | Étiquette |
 |---|---|
-| « redact mixed provider payloads … in SDK logs » | **VÉRIFIÉ** pour `OpenAIChatCompletionsModel` (non streamé) : données d'outil 3 → 0 apparitions. Modèle Responses et streaming : NON VÉRIFIÉ |
-| « redact … handled tool failures in SDK logs » | **NON VÉRIFIÉ** (pas d'outil en échec dans le test) |
-| « escape terminal control characters in run error details » | **VÉRIFIÉ** : 4 → 0 contrôles bruts dans `str(run_data)` |
+| « refuse an unsupported --method before its method-specific flags » | **VÉRIFIÉ** : `--method foo/bar` avec `--tool-name echo` ou `--log-level debug` → `Unsupported method: foo/bar…` en 2.19.0. En 2.18.0, le refus parlait de l'option (`--tool-name applies only to --method tools/call…`) |
+| « Report every command-line refusal with envelope code "usage" » | **VÉRIFIÉ** sur 3 refus (méthode inconnue, méthode inconnue + option, `tools/call` sans `--tool-name`) : `"code":"usage"` en 2.19.0, `"code":"error"` en 2.18.0. « every » : **NON VÉRIFIÉ** (3 cas sur l'ensemble des refus possibles) |
+| L'enveloppe d'erreur va sur stderr (`--help`) | **VÉRIFIÉ** (0 octet sur stdout, enveloppe sur stderr, dans les deux versions) |
+| Correctifs de sécurité (vues MCP App, autorisation entreprise, visionneuse de contenu > 256 KiB, révocation de jetons), DPoP, TUI | **NON VÉRIFIÉ** (interface web/TUI, non testées) |
 
-**Quickstart : logs DEBUG, A/B** (journal `logs/logs.log`). Le logger `openai.agents` est capturé au niveau DEBUG. Sortie de la commande 0.26.2 puis 0.27.0 avec `MODEL_DATA=0` et `TOOL_DATA=1` :
-
-```
-$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin OPENAI_AGENTS_DONT_LOG_MODEL_DATA=0 OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1 v0.26.2/bin/python -I scripts/logs_test.py; echo py_exit=$?
-[exit=0]
-openai-agents 0.26.2 MODEL_DATA flag= 0 TOOL_DATA flag= 1
-sortie finale: réponse finale
-  RESULTAT-OUTIL-SECRET-42   apparitions dans les logs DEBUG = 1
-  ARG-OUTIL-7                apparitions dans les logs DEBUG = 2
-  question-utilisateur-9     apparitions dans les logs DEBUG = 2
-  réponse finale             apparitions dans les logs DEBUG = 1
-  lignes 'Calling LLM' sans données = 0 ; 'LLM resp:' = 2
-py_exit=0
-
-$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin OPENAI_AGENTS_DONT_LOG_MODEL_DATA=0 OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1 v0.27.0/bin/python -I scripts/logs_test.py; echo py_exit=$?
-[exit=0]
-openai-agents 0.27.0 MODEL_DATA flag= 0 TOOL_DATA flag= 1
-sortie finale: réponse finale
-  RESULTAT-OUTIL-SECRET-42   apparitions dans les logs DEBUG = 0
-  ARG-OUTIL-7                apparitions dans les logs DEBUG = 0
-  question-utilisateur-9     apparitions dans les logs DEBUG = 0
-  réponse finale             apparitions dans les logs DEBUG = 0
-  lignes 'Calling LLM' sans données = 2 ; 'LLM resp:' = 0
-py_exit=0
-```
-
-Témoins (même journal, `py_exit=0` partout, chiffres identiques dans les deux versions) :
-- `MODEL_DATA=0 TOOL_DATA=0` : sortie d'outil 2, arguments 4, question 2, réponse 1. Tout est journalisé, comme attendu.
-- `MODEL_DATA=1 TOOL_DATA=0` : sortie d'outil 1, arguments 2, question 0, réponse 0. Seuls les logs propres à l'outil restent, comme attendu.
-
-**Cas limite : caractères de contrôle, A/B** (journal `logs/ansi.log`). Un nom d'agent contient `ESC ] 0;…BEL`, `ESC [2J` et le C1 `U+009B`.
+**Commandes et sorties** (`B` = `env -i HOME=/tmp/veille-work-2026-12-14/insp PATH=/usr/bin:/bin:/opt/node22/bin n<v>/node_modules/.bin/mcp-inspector --cli`, `S` = `python3 -I scripts/srv.py logs/srv-<v>.log` ; les commandes ont été journalisées en entier, comme ci-dessous)
 
 ```
-$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin v0.26.2/bin/python -I scripts/ansi_test.py; echo py_exit=$?
+$ timeout 60 env -i HOME=/tmp/veille-work-2026-12-14/insp PATH=/usr/bin:/bin:/opt/node22/bin n2.19.0/node_modules/.bin/mcp-inspector --cli python3 -I scripts/srv.py logs/srv-2.19.0.log --method tools/call --tool-name echo --tool-arg t=bonjour --format json; echo cli_exit=$?
 [exit=0]
-openai-agents 0.26.2
-1) sortie finale à contrôles : bruts dans final_output = 6 ; dans str(RunResult) = 0
-2) nom d'agent à contrôles, str(RunResult) : bruts = 0
-    '- Last agent: Agent(name="agent\\x1b]0;titre-pirate\\x07\\x1b[2J\\x9b31m", ...)'
-3) MaxTurnsExceeded, str(e.run_data) : bruts = 4
-    '- Last agent: Agent(name="agent\x1b]0;titre-pirate\x07\x1b[2J\x9b31m", ...)'
-   str(e) : 'Max turns (1) exceeded' bruts = 0
-py_exit=0
+{"result":{"content":[{"type":"text","text":"echo:bonjour"}]}}
+cli_exit=0
 
-$ cd /tmp/veille-work-2026-12-13/oa && env -i HOME=/tmp/veille-work-2026-12-13/oa PATH=/usr/bin:/bin v0.27.0/bin/python -I scripts/ansi_test.py; echo py_exit=$?
+$ timeout 60 env -i HOME=/tmp/veille-work-2026-12-14/insp PATH=/usr/bin:/bin:/opt/node22/bin n2.19.0/node_modules/.bin/mcp-inspector --cli python3 -I scripts/srv.py logs/srv-2.19.0.log --method foo/bar --tool-name echo --format json; echo cli_exit=$?
 [exit=0]
-openai-agents 0.27.0
-1) sortie finale à contrôles : bruts dans final_output = 6 ; dans str(RunResult) = 0
-2) nom d'agent à contrôles, str(RunResult) : bruts = 0
-    '- Last agent: Agent(name="agent\\x1b]0;titre-pirate\\x07\\x1b[2J\\x9b31m", ...)'
-3) MaxTurnsExceeded, str(e.run_data) : bruts = 0
-    '- Last agent: Agent(name="agent\\x1b]0;titre-pirate\\x07\\x1b[2J\\x9b31m", ...)'
-   str(e) : 'Max turns (1) exceeded' bruts = 0
-py_exit=0
+{"error":{"code":"usage","message":"Unsupported method: foo/bar. Supported --cli methods: initialize, tools/list, tools/call, resources/list, resources/read, resources/templates/list, prompts/list, prompts/get, logging/setLevel, skills/list, skills/get, resources/directory/read, events/list, events/poll, servers/list, servers/show, servers/add, servers/edit, servers/remove."}}
+cli_exit=1
+
+$ timeout 60 env -i HOME=/tmp/veille-work-2026-12-14/insp PATH=/usr/bin:/bin:/opt/node22/bin n2.18.0/node_modules/.bin/mcp-inspector --cli python3 -I scripts/srv.py logs/srv-2.18.0.log --method foo/bar --tool-name echo --format json; echo cli_exit=$?
+[exit=0]
+{"error":{"code":"error","message":"--tool-name applies only to --method tools/call; it has no effect with --method foo/bar."}}
+cli_exit=1
 ```
 
-Lecture : `str(RunResult)` échappait déjà en 0.26.2 (lignes 1 et 2). Seul `RunErrorDetails` change (ligne 3). `final_output` lui-même garde ses 6 contrôles bruts dans les deux versions : l'afficher directement reste risqué.
+| Arguments | 2.18.0 | 2.19.0 |
+|---|---|---|
+| `--method tools/list` (quickstart) | liste `echo`, `cli_exit=0` | idem |
+| `--method foo/bar --tool-name echo` (sans `--format`) | `{"error":{"code":"error","message":"--tool-name applies only to --method tools/call; …"}}`, `cli_exit=1` | `{"error":{"code":"usage","message":"Unsupported method: foo/bar. …"}}`, `cli_exit=1` |
+| `--method foo/bar --log-level debug --format json` | `{"error":{"code":"error","message":"--log-level applies only to --method logging/setLevel; it has no effect with --method foo/bar."}}`, `cli_exit=1` | `{"error":{"code":"usage","message":"Unsupported method: foo/bar. …"}}`, `cli_exit=1` |
+| `--method foo/bar --format json` (stderr seul) | `{"error":{"code":"error","message":"Unsupported method: foo/bar. …"}}`, `cli_exit=1` | `{"error":{"code":"usage", …}}`, `cli_exit=1` |
+| `--method tools/call --format json` (sans `--tool-name`) | `{"error":{"code":"error","message":"Tool name is required for tools/call method. Use --tool-name to specify the tool name."}}`, `cli_exit=1` | même message, `"code":"usage"`, `cli_exit=1` |
 
-**Verdict : PASS.** Les deux correctifs testés sont observés en A/B ; effet de bord : `TOOL_DATA=1` coupe aussi les logs de données du modèle.
+Journal du serveur (identique dans les deux versions) : aucun `SPAWN` pour les 3 appels `foo/bar`, donc le refus se fait avant de lancer le serveur. Pour `tools/call` sans `--tool-name`, on a `SPAWN`, `RECV initialize`, `RECV notifications/initialized`, `RECV tools/list` : le serveur est lancé et interrogé avant le refus, dans les deux versions (constat, pas une affirmation de la doc).
 
-### 3. LangGraph 1.3.3 : un run s'arrête dès qu'une sauvegarde de checkpoint échoue
+**Verdict : PASS.** Les deux changements de CLI annoncés sont observés. Rien n'a régressé sur le quickstart, et le code de sortie n'a pas changé.
 
-- **Sujet** : 2 (LangGraph) et 3 (reprise sur erreur). **Ce que ça change pour moi** : si le checkpointer tombe (base pleine, réseau), le graphe ne continue plus à exécuter des nœuds à effets de bord qui ne seraient jamais enregistrés. En reprise, on ne rejoue plus 5 nœuds déjà exécutés. **Effort** : ~5 min (montée de version) ; ~30 min pour vérifier qu'un nœud n'attend pas la fin du run pour signaler l'erreur.
-- **Source** : https://github.com/langchain-ai/langgraph/releases (release `langgraph==1.3.3`, « 12 Dec ») : « fix(langgraph): stop an async run once one of its saves has failed (#10139) ». Date vérifiée sur PyPI : 1.3.3 publiée le 2026-12-12T00:30:12Z. Référence A/B : 1.3.2 (PyPI : 2026-12-10T17:47:57Z). Code lu : `pregel/_loop.py` 1.3.3 ajoute `_put_checkpoint_error`, levée par `tick` avant l'étape suivante.
-- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "langgraph==<v>"` (langgraph-checkpoint 4.3.2 dans les deux). `scripts/savefail.py <async|sync> <durability>` : chaîne de 6 nœuds (50 ms chacun, effet de bord = ajout à une liste) ; un `InMemorySaver` dont le 2e `put`/`aput` lève `RuntimeError("disque plein (simulé)")`.
+---
+
+### 3. pydantic-ai 2.81.0 : `MCPToolset(log_level=…)` survit à un serveur sans `logging/setLevel`
+
+- **Sujet** : 3 (harnais concurrent : Pax/pydantic-ai-harness) et 4 (MCP). **Ce que ça change pour moi** : on peut fixer `log_level` sans risquer de casser la connexion aux serveurs MCP qui n'implémentent pas le logging. Ça ne change rien pour moi tant que je n'utilise pas pydantic-ai. **Effort** : ~5 min (montée de version) ; 0 si `log_level` n'est pas utilisé.
+- **Source** : https://github.com/pydantic/pydantic-ai/releases/tag/v2.81.0, entrée « `MCPToolset` warns instead of failing when a server answers `logging/setLevel` with `-32601` (#16535) ». Page lue avec WebFetch, datée du 2026-12-11. Date vérifiée sur PyPI : pydantic-ai 2.81.0 publiée le 2026-12-11T20:50:36Z, pydantic-ai-slim 2.81.0 le 2026-12-11T20:50:45Z. Docstring installée (`pydantic_ai/mcp.py`) : « A server that answers `logging/setLevel` with "method not found" also warns, and the connection continues. » Référence A/B : 2.80.0.
+- **Prérequis** : `uv venv -p 3.12 v<v> && VIRTUAL_ENV=v<v> uv pip install "pydantic-ai-slim[mcp]==<v>"` pour 2.80.0 et 2.81.0 (mcp 2.3.0 et fastmcp-slim 4.2.5 dans les deux). Serveur stdio `scripts/srv.py <journal> <mode>`, dérivé de celui du test 2, qui annonce la capacité `logging`. Pour `logging/setLevel`, il répond -32601 (`notfound`), -32603 (`internal`) ou `{}` (`ok`). Le client est `fastmcp.Client(StdioTransport("/usr/bin/python3", …))`, passé à `MCPToolset`.
+
+**Affirmations de la doc et résultat**
 
 | Affirmation | Étiquette |
 |---|---|
-| « stop an async run once one of its saves has failed » | **VÉRIFIÉ** : `ainvoke`, `durability="async"` : 6 nœuds → 1 nœud exécuté |
-| (non annoncé) même comportement en `invoke` sync | Observé : 6 → 0 nœud |
+| Un serveur qui répond -32601 à `logging/setLevel` → avertissement, la connexion continue | **VÉRIFIÉ** (2.80.0 : `MCPError Method not found`, connexion perdue ; 2.81.0 : `UserWarning`, outils listés) |
+| Les autres erreurs ne sont pas avalées (code : `if e.error.code != METHOD_NOT_FOUND: raise`) | **VÉRIFIÉ** (-32603 → `MCPError boom interne` dans les deux versions) |
+| `logging/setLevel` est bien envoyé quand `log_level` est fixé | **VÉRIFIÉ** (`RECV logging/setLevel` dans le journal du serveur, 6 fois pour 6 connexions avec `log_level`) |
+| Session « moderne » : avertissement sans envoi | **NON VÉRIFIÉ** (non testé) |
 
-**A/B** (journal `logs/savefail.log` ; 6 commandes, sortie complète des 2 principales) :
+**Commandes et sorties** (extraits de `logs/loglevel.log`)
 
 ```
-$ cd /tmp/veille-work-2026-12-13/lg && env -i HOME=/tmp/veille-work-2026-12-13/lg PATH=/usr/bin:/bin timeout 120 v1.3.2/bin/python -I scripts/savefail.py async async; echo py_exit=$?
+$ env -i HOME=/tmp/veille-work-2026-12-14/pai PATH=/usr/bin:/bin timeout 120 v2.80.0/bin/python -I scripts/loglevel.py logs/srv.log notfound debug; echo py_exit=$?
 [exit=0]
-langgraph 1.3.2 async durability=async
-exception: RuntimeError disque plein (simulé)
-nœuds exécutés (effets de bord): [1, 2, 3, 4, 5, 6] ; appels put/aput: 2
+pydantic-ai-slim 2.80.0 | mode serveur = notfound | log_level = debug
+EXCEPTION MCPError | Method not found
 py_exit=0
 
-$ cd /tmp/veille-work-2026-12-13/lg && env -i HOME=/tmp/veille-work-2026-12-13/lg PATH=/usr/bin:/bin timeout 120 v1.3.3/bin/python -I scripts/savefail.py async async; echo py_exit=$?
+$ env -i HOME=/tmp/veille-work-2026-12-14/pai PATH=/usr/bin:/bin timeout 120 v2.81.0/bin/python -I scripts/loglevel.py logs/srv.log notfound debug; echo py_exit=$?
 [exit=0]
-langgraph 1.3.3 async durability=async
-exception: RuntimeError disque plein (simulé)
-nœuds exécutés (effets de bord): [1] ; appels put/aput: 2
+pydantic-ai-slim 2.81.0 | mode serveur = notfound | log_level = debug
+CONNEXION OK, outils = ['echo']
+WARNING UserWarning | `log_level` was not applied: MCPToolset(client=<fastmcp.client.client.Client object at 0x7fd94af02270>) does not handle `logging/setLevel`.
 py_exit=0
 ```
 
-Autres cas du même journal (`[exit=0]`, `py_exit=0`, `exception: RuntimeError disque plein (simulé)` partout) :
-
-| Cas | 1.3.2 : nœuds exécutés | 1.3.3 : nœuds exécutés |
+| Mode serveur / `log_level` | 2.80.0 | 2.81.0 |
 |---|---|---|
-| `async`, `durability="sync"` (témoin) | `[]` | `[]` |
-| `sync` (`invoke`), `durability="async"` | `[1, 2, 3, 4, 5, 6]` | `[]` |
+| `internal debug` | `EXCEPTION MCPError \| boom interne` | idem |
+| `ok debug` | `CONNEXION OK, outils = ['echo']` | idem |
+| `notfound none` | `CONNEXION OK, outils = ['echo']` (pas de `setLevel` envoyé) | idem |
 
-**Verdict : PASS.** L'arrêt annoncé est observé en async ; la 1.3.3 arrête aussi le run sync (non annoncé), et l'erreur levée reste la même.
+Remarque : le message d'avertissement désigne le serveur par la représentation de l'objet `Client`, pas par un nom lisible.
+
+**Verdict : PASS.** Le correctif annoncé est observé. Les erreurs autres que « method not found » remontent toujours.
 
 ---
 
@@ -230,35 +192,30 @@ Autres cas du même journal (`[exit=0]`, `py_exit=0`, `exception: RuntimeError d
 
 | Élément | Version | Date (registre) | Pourquoi pas testé | Source |
 |---|---|---|---|---|
-| MCP Inspector | 2.19.0 | 2026-12-11T10:09:59Z (npm) | NON TESTÉ : notes de version inaccessibles (GitHub 403), pas de `CHANGELOG.md` dans le paquet | https://www.npmjs.com/package/@modelcontextprotocol/inspector |
-| Codex CLI | 0.177.4 | 2026-12-12T22:05:14Z (npm) | NON TESTÉ : notes seulement sur la page des releases GitHub, inaccessible | https://github.com/openai/codex/releases |
-| Claude Agent SDK Python | 0.2.193 | 2026-12-11T20:40:19Z (PyPI) | NON TESTÉ : `CHANGELOG.md` de `main` arrêté à 0.2.178 ; contenu NON VÉRIFIÉ | https://pypi.org/project/claude-agent-sdk/ |
-| pydantic-ai | 2.81.0 | 2026-12-11T20:50:36Z (PyPI) | NON TESTÉ : `CHANGELOG.md` introuvable (404), releases GitHub inaccessibles | https://pypi.org/project/pydantic-ai/ |
-| langchain-anthropic | 1.9.1 | 2026-12-11T23:07:43Z (PyPI) | NON TESTÉ : notes inaccessibles (GitHub 403) | https://pypi.org/project/langchain-anthropic/ |
+| Claude Agent SDK Python | 0.2.193 | 2026-12-11T20:40:19Z (PyPI) | NON TESTÉ : releases GitHub sans notes (0.2.190–0.2.192), 0.2.193 absente de la page, `CHANGELOG.md` arrêté à 0.2.178. Contenu NON VÉRIFIÉ | https://pypi.org/project/claude-agent-sdk/ |
+| Codex CLI | 0.177.4 (0.177.0 le 11/12) | 2026-12-12 (npm, binaires 22:08–22:11Z) | NON TESTÉ : nécessite un compte OpenAI ; la 0.177.3 passe le modèle par défaut à « GPT-6.3 Astra » (aussi sur Bedrock/Vertex), et la 0.177.0 apporte `never` avec réseau restreint (#66514) et une restriction d'outils par étape (#66530) | https://github.com/openai/codex/releases |
+| MCP Inspector 2.19.0 — sécurité web | 2.19.0 | 2026-12-11T10:09:59Z (npm) | NON TESTÉ : les vues MCP App ne peuvent plus appeler d'outils masqués (GHSA-6977-jcvm-w66h), visionneuse plafonnée à 256 KiB (GHSA-77rc-j3p4-jpf5). Il faut l'interface web et un navigateur, hors budget. Fin de vie de la 1.x le 2027-01-01 | https://github.com/modelcontextprotocol/inspector/releases/tag/2.19.0 |
 
-Également lu dans la release LangGraph 1.3.3, NON TESTÉ : « deprecate v3 event streaming (#10137) ». Si un projet utilise le flux d'événements v3, prévoir la migration.
+Décision liée à `topics.md` (sujet 4) : si un script de CI utilise encore Inspector 1.x (1.0.9 publiée le 2026-12-11), prévoir la migration avant le 2027-01-01, d'après la release 2.19.0 (NON TESTÉ).
 
 ## Limites
 
-- **Pas de GPU** : aucun test de performance ni d'inférence.
-- **Pas de vrai fournisseur** : Anthropic, Bedrock et OpenAI sont simulés par des serveurs locaux. Le 403 d'AWS et le comportement d'un vrai flux ne sont pas vérifiés.
-- **Non testés** : `AnthropicBedrockMantle` et `AnthropicAWS` ; `DefaultAioHttpClient` ; le délai d'ouverture d'un flux ; le modèle Responses et le streaming d'`openai-agents` ; les échecs d'outils dans les logs ; la reprise d'un thread LangGraph après l'échec de sauvegarde.
-- **Incident** : la 1re version de `ansi_test.py` appelait `asyncio.run` deux fois avec le même client et a planté (`RuntimeError: Event loop is closed`, `[exit=0]` mais trace Python). Bug de mon script, corrigé ; le journal `logs/ansi.log` a été vidé avant la 2e série. Les 3 `ConnectionResetError` dans `logs/mock_cc.log` viennent de ce premier essai.
-- **Accès** : l'API GitHub et `github.com` (curl) renvoient 403 pour la plupart des dépôts tiers ; la page des releases LangGraph a été lue via WebFetch.
+- **Pas de GPU** : aucun test de performance ni d'inférence (sujet 7 non couvert).
+- **Pas de vrai fournisseur** : l'API Claude est simulée par un transport `httpx2` local. Une vraie coupure réseau (TCP reset au milieu du flux) n'est pas testée, seule une fermeture propre du flux sans `message_delta` l'est. Les serveurs MCP sont des scripts locaux minimaux.
+- **Non testés** : `client`/`async_client` personnalisés et classes Bedrock/Vertex/Foundry de langchain-anthropic, `stream_events` v3, passerelle LangSmith. Pour Inspector : interface web, TUI, DPoP et correctifs de sécurité. Pour pydantic-ai : session MCP « moderne » et les ~150 autres entrées de la 2.81.0. Rien n'a été testé pour l'Agent SDK Python 0.2.193 (notes introuvables).
+- **Incident** : 1re série du test 1 invalide (client `httpx` au lieu de `httpx2`), décrite dans le test 1.
+- **Accès** : l'API GitHub (`gh api`) renvoie 403 pour les dépôts tiers. Les pages de release et la PR ont été lues via WebFetch, qui résume la page : les citations sont courtes et le texte complet n'est pas reproduit.
 
 ## TENTATIVE D'INJECTION
 
-Aucune relevée dans les changelogs, pages et sorties lus.
+Aucune relevée dans les pages de release, la PR, les métadonnées de paquets et les sorties lues.
 
 ## Sources
 
-- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md — 2.19.0 (2026-12-09), 2.20.0 (2026-12-10) ; PyPI https://pypi.org/project/anthropic/2.20.0/ (2026-12-10T18:10:38Z), https://pypi.org/project/anthropic/2.19.0/ (2026-12-09T18:49:56Z)
-- https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md — 0.27.0 (2026-12-09) ; PyPI https://pypi.org/project/openai-agents/0.27.0/ (2026-12-09T18:31:07Z)
-- https://github.com/langchain-ai/langgraph/releases — langgraph==1.3.3 (« 12 Dec ») ; PyPI https://pypi.org/project/langgraph/1.3.3/ (2026-12-12T00:30:12Z)
-- https://www.npmjs.com/package/@modelcontextprotocol/inspector — 2.19.0 (2026-12-11T10:09:59Z)
-- https://www.npmjs.com/package/@openai/codex — 0.177.4 (2026-12-12T22:05:14Z)
-- https://pypi.org/project/claude-agent-sdk/0.2.193/ (2026-12-11T20:40:19Z)
-- https://pypi.org/project/pydantic-ai/2.81.0/ (2026-12-11T20:50:36Z)
-- https://pypi.org/project/langchain-anthropic/1.9.1/ (2026-12-11T23:07:43Z)
-- https://www.npmjs.com/package/@anthropic-ai/claude-code — dernière version 2.1.346 (2026-12-11T18:45:41Z), déjà testée
-- https://github.com/NousResearch/hermes-agent — dernier tag v0.23.6, déjà testé
+- https://github.com/langchain-ai/langchain/releases/tag/langchain-anthropic%3D%3D1.9.1 — 1.9.1 (« 11 Dec 23:07 ») ; https://github.com/langchain-ai/langchain/pull/42365 (fusionnée le 2026-12-10) ; PyPI https://pypi.org/project/langchain-anthropic/1.9.1/ (2026-12-11T23:07:43Z)
+- https://github.com/modelcontextprotocol/inspector/releases/tag/2.19.0 — 2.19.0 (« 11 Dec ») ; npm https://www.npmjs.com/package/@modelcontextprotocol/inspector/v/2.19.0 (2026-12-11T10:09:59Z)
+- https://github.com/pydantic/pydantic-ai/releases/tag/v2.81.0 — v2.81.0 (2026-12-11) ; PyPI https://pypi.org/project/pydantic-ai/2.81.0/ (2026-12-11T20:50:36Z), https://pypi.org/project/pydantic-ai-slim/2.81.0/ (2026-12-11T20:50:45Z)
+- https://pypi.org/project/claude-agent-sdk/0.2.193/ (2026-12-11T20:40:19Z) ; https://github.com/anthropics/claude-agent-sdk-python/releases (consultée le 2026-12-14)
+- https://github.com/openai/codex/releases — rust-v0.177.0 à rust-v0.177.4 (11–12 déc.) ; npm `@openai/codex` 0.177.4 (2026-12-12)
+- https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md — dernière entrée 2.1.346 (npm 2026-12-11T18:45:41Z), déjà testée
+- `git ls-remote --tags https://github.com/NousResearch/hermes-agent` — dernière étiquette v0.23.6, déjà testée
