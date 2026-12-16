@@ -1,0 +1,1 @@
+(exec -a zzcible tail -f /dev/null) & T=$!; python3 -c "import time;time.sleep(0.5)"; pkill -f zzcible; echo pkill-rc=$?; wait $T; echo cible-status=$?
