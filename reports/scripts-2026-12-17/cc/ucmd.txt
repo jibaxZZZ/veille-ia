@@ -1,0 +1,1 @@
+printf '%s' 'x\u00e9y' | od -An -c

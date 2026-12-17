@@ -1,0 +1,39 @@
+cat > msg.txt <<'EOF'
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+Ligne de message de commit qui mentionne rm -rf build pour expliquer le nettoyage.
+EOF
+wc -c < msg.txt
