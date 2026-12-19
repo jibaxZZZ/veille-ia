@@ -1,0 +1,1 @@
+{"disableAllHooks":false,"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo ran >> hook.txt"}]}]}}
