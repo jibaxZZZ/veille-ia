@@ -1,314 +1,313 @@
-# Veille IA — 2026-12-21
+# Veille IA — 2026-12-22
 
 ## TL;DR
 
-- **Run du 2026-12-21** (fenêtre du 2026-12-14 au 2026-12-21) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Rien de neuf pour Claude Code / Agent SDK TS depuis 2.1.353 / 0.3.353 (npm, testées le 19).
-- **pydantic-ai 2.83.0 `ClaudeAgentModel` : PASS.** Un agent pydantic-ai tourne via le Claude Code embarqué (2.1.353, claude-agent-sdk 0.2.200) : l'outil Python est exécuté par pydantic-ai, seuls ses outils sont offerts, CLAUDE.md ignoré, pas de transcript sauf option, `temperature` ignorée avec avertissement.
-- **⚠ Incident** : sans wrapper, `ANTHROPIC_BASE_URL` est bien ignoré (0 requête au faux serveur ; `ANTHROPIC_API_KEY` : NON VÉRIFIÉ), mais le CLI a obtenu **une vraie réponse de modèle** par le réseau du conteneur, avec une authentification dont la source n'a pas été cherchée. Un appel réel a donc été consommé.
-- **langgraph 1.3.5 / prebuilt 1.2.0 / checkpoint 4.4.1 : PASS (A/B).** Les enveloppes héritées `lc:1` (`AgentAction`, `PromptTemplate`) étaient reconstruites sans allowlist en 4.4.0, elles reviennent en `dict` en 4.4.1. `ToolNode` passe `lc_tool_call_id` à l'outil et aux checkpoints du sous-graphe.
-- **Hermes Agent v1.0.8 : PASS** (décalage de démarrage opt-in `jitter_seconds` des tâches planifiées : déterministe, borné, nul hors cron). Aucune tentative d'injection. Pas de GPU, donc aucun test de performance.
+- **Run du 2026-12-22** (fenêtre du 2026-12-15 au 2026-12-22) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Fait marquant : **Opus 5.6 et Sonnet 5.6** sortent, et deviennent les modèles par défaut de Claude Code 2.1.354.
+- **Claude Code 2.1.354 : PASS (A/B 2.1.353).** Sans réglage, `-p` envoie `claude-opus-5-6` (avant `claude-opus-5-5`), `--model sonnet` → `claude-sonnet-5-6`. `ANTHROPIC_DEFAULT_OPUS_MODEL` ramène bien à 5.5. Le coût que le CLI calcule pour 5.6 est le même que pour 5.5 (24 $ / 12 $ pour 1 M jetons en entrée + 1 M en sortie). Correctif `grep -vE` VÉRIFIÉ. Le correctif `--json-schema` + filtre n'a pas été reproduit.
+- **anthropic SDK Python 2.24.0 : PASS (A/B 2.23.0).** Il ajoute `schema_enforcement_failed` et les modèles 5.6 aux types. Le tool runner s'arrête sans lancer l'outil, comme en 2.23.0. ⚠ `messages.parse()` **rend quand même `parsed_output`** quand le JSON passe, malgré la consigne « Discard the response » : c'est à mon code de tester `stop_reason`.
+- **openai-agents 0.29.0 : PASS (A/B 0.28.0).** `apply_diff` garde les fins de ligne mixtes (avant, tout passait en CRLF). Le refus des ancres ambiguës n'a pas pu être déclenché : dans 4 cas ambigus, le 1er bloc est modifié sans erreur dans les deux versions (NON VÉRIFIÉ).
+- Aucune tentative d'injection. Tous les appels de modèle visaient un faux serveur local : aucun appel réel consommé. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-21/<élément>/` (`pai`, `lg`, `hermes`). Commandes lancées via `bin/run <journal> "<commande>"` (même wrapper qu'aux runs précédents) : il consigne la commande, `[exit=…]` (code de sortie de toute la ligne shell, donc du dernier élément d'un tube) et la sortie tronquée à 40 lignes.
-- **Machine** : Linux x86_64, Python 3.13.18, Node 22.23.5, uv 0.11.32. Un venv par version, scripts lancés avec `python -I`. Pas de GPU.
-- **Détection** : versions et dates tirées de `npm view <paquet> time --json` et de `https://pypi.org/pypi/<paquet>/json` ; notes lues sur les pages de release GitHub et les PR (via WebFetch, qui résume : les citations viennent de ces résumés et des docstrings du code installé). `ai.pydantic.dev` est bloqué par le réseau de la session (ENOTFOUND) : la doc de `ClaudeAgentModel` est lue dans les docstrings du paquet installé.
-- **Sélection** : (1) `ClaudeAgentModel`, signalé au Radar du 2026-12-20 comme seul point touchant la compatibilité avec Claude Code ; (2) langgraph, sujet 2, avec un correctif de sécurité du checkpointer ; (3) Hermes Agent, sujet 2, nouvelle version stable non testée. Inspector 2.20.0 écarté : son correctif porte sur une UI (vue MCP App), non testable en ligne de commande dans la fenêtre.
-- **B5** : `tested.md` contient pydantic-ai 2.83.0 le 2026-12-20, mais pour les règles `Permissions` seulement ; `ClaudeAgentModel` y est explicitement non testé. **Justification du re-test de la même version : fonctionnalité différente, jamais testée.** langgraph : dernière ligne 1.3.3 ; hermes-agent : dernière ligne v0.23.6. Aucune autre version testée ici n'y figure.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-21/`](scripts-2026-12-21/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-21/bin/`, les scripts dans `/tmp/veille-work-2026-12-21/<élément>/scripts/`, créer `logs/`, installer les venvs indiqués, puis lancer les commandes ci-dessous depuis `/tmp/veille-work-2026-12-21/<élément>/`.
-- **Durée** : chaque commande a pris moins de 1 min (la plus longue : un cas `ClaudeAgentModel`, ~5 s). Tests faits entre ~02:14 et 02:18 UTC selon l'horloge machine, NON VÉRIFIÉE face à une source externe.
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-22/<élément>/` (`cc`, `py`, `oa`). Commandes lancées via `bin/run <journal> "<commande>"` (même wrapper qu'aux runs précédents). Il consigne la commande, `[exit=…]` (code de sortie de toute la ligne shell, donc du dernier élément d'un tube) et la sortie tronquée à 40 lignes. Dans les scripts `case.sh`, `cli_exit` / `py_exit` donnent le code du programme testé lui-même.
+- **Machine** : Linux x86_64, Python 3.13.18, Node 22.24.0 (`/opt/node22/bin`). Un dossier npm ou un venv par version. Pas de GPU.
+- **Pas d'appel réel** : Claude Code tourne sous `env -i` avec `ANTHROPIC_BASE_URL=http://127.0.0.1:18990`, la fausse clé `fausse-cle-test` et `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. Chaque cas montre ses requêtes dans le journal du faux serveur. Le SDK Python vise `http://127.0.0.1:18991`. Le test `apply_diff` ne fait aucun appel réseau.
+- **Détection** : versions et dates tirées de `npm view <paquet> time --json` et de `https://pypi.org/pypi/<paquet>/json`. Les notes viennent des `CHANGELOG.md` officiels (raw.githubusercontent.com) : l'API GitHub `releases` de ces dépôts est refusée à cette session (HTTP 403, dépôt hors périmètre).
+- **Sélection** : (1) Claude Code 2.1.354, sujets 1 et 5 : nouveaux modèles par défaut, donc une décision de coût et de modèle. (2) anthropic 2.24.0, sujets 3 et 5 : nouveau `stop_reason` qui touche la reprise sur erreur d'un harnais. (3) openai-agents 0.29.0, sujet 3 : `apply_diff` est l'outil d'édition de fichiers d'un agent de code. L'annulation coopérative (#6778) de cette version aurait été plus centrale, mais je n'ai trouvé ni API publique ni doc pour la tester en moins de 10 min (code interne `run_internal/run_cancellation.py`). J'ai donc pris les 2 correctifs `apply-diff` (#6889, #6861).
+- **B5** : la dernière ligne de `tested.md` pour chaque élément porte claude-code 2.1.353, anthropic 2.23.0 et openai-agents 0.28.0. Les versions testées ici n'y figurent pas.
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-22/`](scripts-2026-12-22/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-22/bin/` et les scripts dans `/tmp/veille-work-2026-12-22/<élément>/scripts/`, créer `logs/`, installer les versions indiquées, puis lancer les commandes ci-dessous depuis `/tmp/veille-work-2026-12-22/<élément>/`.
+- **Durée** : chaque commande a pris moins de 15 s, et l'ensemble des tests environ 30 min. Aucun test n'a approché la limite de 10 min.
 
 ---
 
 ## Tests
 
-### 1. pydantic-ai 2.83.0 `ClaudeAgentModel` (avec claude-agent-sdk 0.2.200, Claude Code embarqué 2.1.353)
+### 1. Claude Code 2.1.354 (A/B 2.1.353) : modèles 5.6 par défaut, `--json-schema` + filtre, `grep -vE`
 
-- **Sujet** : 1 et 2 (Agent SDK, compatibilité avec Claude Code). **Ce que ça change pour moi** : je peux faire tourner un agent pydantic-ai sur mon abonnement Claude Code, avec mes outils Python exécutés côté pydantic-ai et rien de Claude Code (outils, CLAUDE.md, réglages) qui fuit dans l'agent. Attention : `ANTHROPIC_BASE_URL` est ignoré (VÉRIFIÉ ; pour `ANTHROPIC_API_KEY`, NON VÉRIFIÉ), donc impossible de le pointer vers une passerelle sans passer par `cli_path`. **Effort** : ~1 h pour brancher un agent existant.
-- **Source** : https://github.com/pydantic/pydantic-ai/releases/tag/v2.83.0 (#14712, « run Pydantic AI agents through Claude Code »). Dates vérifiées sur PyPI : pydantic-ai-slim 2.83.0 **2026-12-19T14:22:27Z** ; claude-agent-sdk 0.2.200 **2026-12-18T21:17:44Z**.
-- **Prérequis** : `python3 -m venv v2.83.0 && v2.83.0/bin/pip install "pydantic-ai-slim[claude-agent]==2.83.0" "claude-agent-sdk==0.2.200"` → résolu : anthropic 2.23.0, mcp 2.4.0. CLI embarqué : `claude_agent_sdk/_cli_version.py` → `__cli_version__ = "2.1.353"`.
-- **Montage** : `scripts/case.sh <cas>` lance un faux `/v1/messages` (`mock_api.py`, port 18982, 127.0.0.1) puis `t_cam.py` sous `env -i` avec HOME et projet jetables ; le projet contient un `CLAUDE.md` portant `MARQUEUR-CLAUDEMD`. L'agent a les instructions `INSTR-PYDANTIC…` et un outil Python `add(a, b)`. Le provider vide `ANTHROPIC_BASE_URL` et `ANTHROPIC_API_KEY` (code de `_claude_agent_sessions.py`, `_ENV`) ; pour viser le faux serveur, `CLI=…/claude-wrap.sh` est passé en `ClaudeAgentProvider(cli_path=…)` (paramètre documenté) : il remet ces deux variables (fausse clé `fausse-cle-test`) et lance le CLI embarqué.
+- **Sujets** : 1 et 5. **Ce que ça change pour moi** : mes tâches `claude -p` sans `--model` passent sur Opus 5.6 dès la mise à jour, au même coût affiché que 5.5. Pour rester sur 5.5, il faut `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5` (VÉRIFIÉ). **Effort** : 5 min pour épingler le modèle dans les tâches planifiées, ou rien si 5.6 convient.
+- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md (section 2.1.354). Dates npm : 2.1.354 **2026-12-21T18:16:34Z**, 2.1.353 2026-12-18T17:37:34Z.
+- **Prérequis** : `npm i @anthropic-ai/claude-code@2.1.353` dans `v2.1.353/` et `@2.1.354` dans `v2.1.354/`. Les deux `claude --version` répondent `2.1.353 (Claude Code)` et `2.1.354 (Claude Code)`.
+- **Montage** : `scripts/case.sh <version> <args>` lance `mock_api.py`, un faux `/v1/messages` en SSE. Il consigne le modèle demandé, l'effort, le nombre d'outils, la présence de `StructuredOutput` et le dernier `tool_result`. Le CLI tourne dans un HOME et un projet jetables (`f.txt` de test). `resume.py` réduit le JSON de sortie aux clés utiles. `MOCKMODE` : `text` (réponse texte), `refusal` (texte + `stop_reason: "refusal"`), `so` (appel `StructuredOutput {"ok": true}`), `bash` (appel Bash `MOCKCMD`). `MOCKIN` / `MOCKOUT` fixent les jetons annoncés.
 
-**Affirmations de la doc (docstrings du paquet 2.83.0) et résultat**
+**Affirmations du changelog et résultat**
 
 | Affirmation | Étiquette |
 |---|---|
-| « Its function tools reach Claude Code as tools that Pydantic AI runs, and Claude Code's own tools … are turned off » | **VÉRIFIÉ** : seul outil offert au modèle `mcp__pydantic_ai__add` ; l'appel `add(2, 3)` est exécuté en Python (`appels_outil_python=[(2, 3)]`), résultat `5` renvoyé au modèle |
-| « The agent's instructions replace Claude Code's own coding-agent system prompt, after the client metadata for billing and the Agent SDK identity line » | **VÉRIFIÉ** : `system` = en-tête `x-anthropic-billing-header…` + « You are a Claude agent, built on Anthropic's Claude Agent SDK. » + `INSTR-PYDANTIC…` |
-| Pas de CLAUDE.md (`CLAUDE_CODE_DISABLE_CLAUDE_MDS`) | **VÉRIFIÉ** : `MARQUEUR-CLAUDEMD` absent du corps des 2 requêtes |
-| « No transcript under `~/.claude/projects/` unless `claude_agent_keep_transcripts` asks for one » | **VÉRIFIÉ** : cas `base` → aucun fichier sous `.claude/projects/` (seul un journal MCP sous `.cache/claude-cli-nodejs/…/mcp-logs-pydantic-ai/`) ; cas `keep` → un transcript `.jsonl` de 23 lignes |
-| `claude_agent_config_dir` → passé comme `CLAUDE_CONFIG_DIR` | **VÉRIFIÉ** : cas `cfg` → `.claude.json`, `backups/`, `plugins/` écrits sous `cfg/`, plus rien sous `~/.claude/` |
-| `temperature` ignorée ; `anthropic_metadata` ignoré avec `UnsupportedSettingWarning` | **VÉRIFIÉ** : `temperature=absent` dans la requête ; deux avertissements émis (une fois par requête, donc 2 fois chacun) |
-| Variables `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` du parent ignorées (« would bill the API, or send the login's token to the replacement ») | **VÉRIFIÉ** pour `ANTHROPIC_BASE_URL` : cas `envvide` → 0 requête au faux serveur. Pour `ANTHROPIC_API_KEY` : **NON VÉRIFIÉ** directement ; la vraie API a répondu, ce qui exclut l'usage de la fausse clé, mais la source d'authentification n'a pas été cherchée (voir Limites) |
-| Le prompt cache garde son processus pendant un run | **NON VÉRIFIÉ** (non testé) |
+| « Added Claude Opus 5.6 (`claude-opus-5-6`), now the default Opus model on most plans and providers » | **VÉRIFIÉ** (clé API, 1re partie) : sans `--model`, 2.1.353 envoie `claude-opus-5-5`, 2.1.354 envoie `claude-opus-5-6`. Même chose avec `--model opus` |
+| « Added Claude Sonnet 5.6 … now the default Sonnet model » | **VÉRIFIÉ** : `--model sonnet` → `claude-sonnet-5-5` en 2.1.353, `claude-sonnet-5-6` en 2.1.354 |
+| « $4/$20 per Mtok » (Opus 5.6), « $2/$10 » (Sonnet 5.6) | **VÉRIFIÉ** dans le calcul du CLI : 1 M jetons en entrée + 1 M en sortie → `total_cost_usd` 24 (Opus) et 12 (Sonnet). Le CLI calcule **les mêmes montants pour 5.5**. Tarif réel facturé : NON VÉRIFIÉ |
+| « to stay on Opus 5.5, set `ANTHROPIC_DEFAULT_OPUS_MODEL` » | **VÉRIFIÉ** : avec `claude-opus-5-5`, la requête part en `claude-opus-5-5`, avec ou sans `--model opus` |
+| « Changed effort to start at medium on Opus 5.6 and Sonnet 5.6 » | **VÉRIFIÉ** (cas sans réglage) : `output_config` = `{"effort": "medium"}` dans les deux versions. Le report d'un effort enregistré pour 5.5 n'a pas été testé (NON VÉRIFIÉ) |
+| « Fixed `claude -p --json-schema` … reporting success when the content filter stopped the reply (regression in 2.1.353) » | **NON VÉRIFIÉ** (non reproduit) : avec `stop_reason: "refusal"`, les deux versions rendent `is_error: true`, `terminal_reason: "api_error"` et `cli_exit=1`, après 2 requêtes. Le filtre réel stoppe peut-être autrement que mon faux serveur |
+| « Fixed `grep` in the Bash tool hiding lines or keeping blank ones with filters such as `grep -vE '(^#|^\s*$)'` » | **VÉRIFIÉ** : en 2.1.353, l'outil renvoie `ligne-A\n\nligne-B\nligne-C` (une ligne vide gardée). En 2.1.354, il renvoie `ligne-A\nligne-B\nligne-C`, comme bash lancé directement |
 
-**Commandes et sorties** (`logs/pai.log`). La 1re exécution a utilisé une version de `case.sh` qui comptait les `.jsonl` sans en donner le chemin ; la version copiée dans `scripts-2026-12-21/pai/` est la version finale, utilisée pour toutes les commandes suivantes.
+**Commandes et sorties** (`logs/cc.log`, extraits verbatim). Ma première relance du cas `--json-schema` a échoué à cause d'un bug de **mon** faux serveur (`MOCKIN` vide → `ValueError` → `ECONNRESET`, `cli_exit=1` dans les deux versions). Je l'ai corrigé (`or 10`) puis relancé. L'échec est noté dans le journal et n'est pas compté comme un résultat.
 
 ```
-$ CLI=/tmp/veille-work-2026-12-21/pai/scripts/claude-wrap.sh scripts/case.sh base
+$ scripts/case.sh 2.1.353 -p bonjour --output-format json
 [exit=0]
-cas=base sortie='RESULTAT=[{"type": "text", "text": "5"}]' appels_outil_python=[(2, 3)]
-py_exit=0
-fichiers sous HOME (hors cache/npm): ./.claude.json ./.claude/backups/.claude.json.backup.1797819293619 ./.claude/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json 
-transcripts .jsonl: 1
---- appels du wrapper: 1
-02:14:53 wrapper argv: --output-format stream-json --verbose --system-prompt-file=/tmp/pydantic-ai-claude-agent-ct6wdnje.txt --tools= --model=claude-sonnet-5-5 --mcp-config {"mcpServers": {"pydantic_ai": {"type": "sdk", "name": "pydantic_ai"}}} --include-partial-messages --strict-mcp-config --settin
+{"duration_api_ms":10,"stop_reason":"end_turn",…  (sortie coupée à 400 car. par la 1re version du script)
+cli_exit=0
 --- requetes faux serveur:
-POST n=1 path=/v1/messages?beta=true model=claude-sonnet-5-5 temperature=absent outils=['mcp__pydantic_ai__add'] tool_results=0
-   system: "x-anthropic-billing-header: cc_version=2.1.353.581; cc_entrypoint=sdk-py; | You are a Claude agent, built on Anthropic's Claude Agent SDK. | INSTR-PYDANTIC : additionne avec l'outil."
-   corps contient 'MARQUEUR-CLAUDEMD': False
-   corps contient 'INSTR-PYDANTIC': True
-POST n=2 path=/v1/messages?beta=true model=claude-sonnet-5-5 temperature=absent outils=['mcp__pydantic_ai__add'] tool_results=1
-   system: "x-anthropic-billing-header: cc_version=2.1.353.581; cc_entrypoint=sdk-py; | You are a Claude agent, built on Anthropic's Claude Agent SDK. | INSTR-PYDANTIC : additionne avec l'outil."
-   corps contient 'MARQUEUR-CLAUDEMD': False
-   corps contient 'INSTR-PYDANTIC': True
+POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
 
-$ CLI=/tmp/veille-work-2026-12-21/pai/scripts/claude-wrap.sh scripts/case.sh base 2>&1 | sed -n '1,6p'
+$ scripts/case.sh 2.1.354 -p bonjour --output-format json
 [exit=0]
-cas=base sortie='RESULTAT=[{"type": "text", "text": "5"}]' appels_outil_python=[(2, 3)]
-py_exit=0
-fichiers sous HOME (hors cache/npm): ./.claude.json ./.claude/backups/.claude.json.backup.1797819307981 ./.claude/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json 
-fichiers .jsonl: ./.cache/claude-cli-nodejs/-tmp-veille-work-2026-12-21-pai-proj-980/mcp-logs-pydantic-ai/2026-12-21T02-15-08-084Z.jsonl 
-  2026-12-21T02-15-08-084Z.jsonl: 2 lignes, types: [None]
---- appels du wrapper: 1
-
-$ CLI=/tmp/veille-work-2026-12-21/pai/scripts/claude-wrap.sh scripts/case.sh keep 2>&1 | sed -n '1,6p'
-[exit=0]
-cas=keep sortie='RESULTAT=[{"type": "text", "text": "5"}]' appels_outil_python=[(2, 3)]
-py_exit=0
-fichiers sous HOME (hors cache/npm): ./.claude.json ./.claude/backups/.claude.json.backup.1797819312310 ./.claude/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json ./.claude/projects/-tmp-veille-work-2026-12-21-pai-proj-1034/688baf45-2073-4fb5-a5cb-0fe2264fbce3.jsonl 
-fichiers .jsonl: ./.cache/claude-cli-nodejs/-tmp-veille-work-2026-12-21-pai-proj-1034/mcp-logs-pydantic-ai/2026-12-21T02-15-12-410Z.jsonl ./.claude/projects/<projet>/688baf45-2073-4fb5-a5cb-0fe2264fbce3.jsonl 
-  2026-12-21T02-15-12-410Z.jsonl: 2 lignes, types: [None]
-  688baf45-2073-4fb5-a5cb-0fe2264fbce3.jsonl: 23 lignes, types: ['api-request', 'api-request-blob', 'api-request-route', 'api-request-shape', 'assistant', 'atis-latch', 'attachment', 'call-started', 'cost-state', 'last-prompt', 'queue-operation', 'tools-used', 'user']
-
-$ CLI=/tmp/veille-work-2026-12-21/pai/scripts/claude-wrap.sh scripts/case.sh settings 2>&1 | grep -E 'cas=|avertissement|py_exit|POST n=1'
-[exit=0]
-cas=settings sortie='RESULTAT=[{"type": "text", "text": "5"}]' appels_outil_python=[(2, 3)]
-avertissement UnsupportedSettingWarning: The `anthropic_metadata` setting is not supported by model 'claude-agent:claude-sonnet-5-5' and will be ignored: Claude Code builds the request itself.
-avertissement UserWarning: Sampling parameters ['temperature'] are not supported by 'claude-sonnet-5-5'. These settings will be ignored.
-avertissement UnsupportedSettingWarning: The `anthropic_metadata` setting is not supported by model 'claude-agent:claude-sonnet-5-5' and will be ignored: Claude Code builds the request itself.
-avertissement UserWarning: Sampling parameters ['temperature'] are not supported by 'claude-sonnet-5-5'. These settings will be ignored.
-py_exit=0
-POST n=1 path=/v1/messages?beta=true model=claude-sonnet-5-5 temperature=absent outils=['mcp__pydantic_ai__add'] tool_results=0
-
-$ CLI=/tmp/veille-work-2026-12-21/pai/scripts/claude-wrap.sh CFG=1 scripts/case.sh cfg 2>&1 | grep -E 'cas=|py_exit|fichiers sous HOME'
-[exit=0]
-cas=cfg sortie='RESULTAT=[{"type": "text", "text": "5"}]' appels_outil_python=[(2, 3)]
-py_exit=0
-fichiers sous HOME (hors cache/npm): ./cfg/.claude.json ./cfg/backups/.claude.json.backup.1797819327627 ./cfg/plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json 
-
-$ XENV='ANTHROPIC_BASE_URL=http://127.0.0.1:18982 ANTHROPIC_API_KEY=fausse-cle-test' scripts/case.sh envvide 2>&1 | grep -v -E '^fichiers|\.jsonl'
-[exit=0]
-cas=envvide sortie='2 + 3 = **5**' appels_outil_python=[(2, 3)]
-py_exit=0
---- appels du wrapper: 0
+…
+cli_exit=0
 --- requetes faux serveur:
+POST n=1 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
+
+$ scripts/case.sh 2.1.354 -p bonjour --output-format json --model sonnet
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "modelUsage": ["claude-sonnet-5-6"]}
+cli_exit=0
+--- requetes faux serveur:
+POST n=1 model=claude-sonnet-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
+
+$ XENV='ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5' scripts/case.sh 2.1.354 -p bonjour --output-format json --model opus
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "modelUsage": ["claude-opus-5-5"]}
+cli_exit=0
+--- requetes faux serveur:
+POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
 ```
 
-Lecture du cas `envvide` : le faux serveur ne répond jamais `2 + 3 = **5**` (il renvoie toujours `RESULTAT=…`) et n'a reçu aucune requête ; la réponse vient donc d'un vrai modèle joint par le réseau du conteneur. Le cas n'a pas été relancé.
+En 2.1.353, `--model sonnet` donne `claude-sonnet-5-5` et `--model opus` donne `claude-opus-5-5`. Sans `--model`, avec la variable, 2.1.354 donne `claude-opus-5-5` (`logs/cc.log`).
 
-**Verdict : PASS** — le parcours décrit (outils pydantic-ai seuls, prompt remplacé, CLAUDE.md et transcripts coupés, config dir, réglages ignorés) est conforme sur un faux endpoint ; la seule réserve est l'incident d'authentification du cas `envvide`, lié à l'environnement et non à la bibliothèque.
+```
+$ MOCKIN=1000000 MOCKOUT=1000000 scripts/case.sh 2.1.353 -p bonjour --output-format json --model opus 2>&1 | grep -E 'total_cost|model='
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 24, "modelUsage": ["claude-opus-5-5"]}
+POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
 
-### 2. langgraph 1.3.5 + langgraph-prebuilt 1.2.0 + langgraph-checkpoint 4.4.1
+$ MOCKIN=1000000 MOCKOUT=1000000 scripts/case.sh 2.1.354 -p bonjour --output-format json --model opus 2>&1 | grep -E 'total_cost|model='
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 24, "modelUsage": ["claude-opus-5-6"]}
+POST n=1 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
 
-- **Sujet** : 2 (LangGraph) et 3 (garde-fous, observabilité). **Ce que ça change pour moi** : un checkpoint `json` ancien ou trafiqué ne peut plus reconstruire n'importe quel objet langchain-core sans allowlist (risque de désérialisation réduit) ; et les sous-agents lancés par un outil savent enfin quel appel d'outil les a lancés (`lc_tool_call_id`), utile pour tracer. **Effort** : ~15 min (mise à jour) ; quelques heures si de vieux checkpoints `json` contiennent d'autres objets que des messages (allowlist à écrire).
-- **Sources** : https://github.com/langchain-ai/langgraph/releases (langgraph==1.3.5 et langgraph-prebuilt==1.2.0 le 18 Dec, langgraph-checkpoint==4.4.1 le 16 Dec) ; PR https://github.com/langchain-ai/langgraph/pull/10206 (fusionnée le 2026-12-16) et https://github.com/langchain-ai/langgraph/pull/10192 (fusionnée le 2026-12-17). Dates PyPI : langgraph 1.3.5 **2026-12-18T16:12:06Z**, langgraph-prebuilt 1.2.0 **2026-12-18T16:06:36Z**, langgraph-checkpoint 4.4.1 **2026-12-16T17:15:11Z**.
-- **Prérequis** : `vnew` : `pip install langgraph==1.3.5 langgraph-prebuilt==1.2.0 langgraph-checkpoint==4.4.1` ; `vold` : `pip install langgraph==1.3.3 langgraph-prebuilt==1.1.3 langgraph-checkpoint==4.4.0 langchain-core==1.9.5`. langchain-core 1.9.5 dans les deux. Le couple langgraph 1.3.4 + checkpoint 4.4.0 est refusé par pip (`ResolutionImpossible`), d'où langgraph 1.3.3 comme référence.
+$ MOCKIN=1000000 MOCKOUT=1000000 scripts/case.sh 2.1.354 -p bonjour --output-format json --model sonnet 2>&1 | grep -E 'total_cost|model='
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 12, "modelUsage": ["claude-sonnet-5-6"]}
+POST n=1 model=claude-sonnet-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
+```
 
-**Affirmations de la doc et résultat**
+En 2.1.353, `--model sonnet` donne `total_cost_usd: 12` (`logs/cc.log`).
+
+```
+$ MOCKMODE=refusal scripts/case.sh 2.1.353 -p bonjour --output-format json --json-schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}'
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": true, "stop_reason": "refusal", "terminal_reason": "api_error", "result": "API Error: Opus 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations. Claude Code can't respond to this message with Opus 5.5.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nMessage ID: msg_m2", "total_cost_usd": 0.0002, "modelUsage": ["claude-opus-5-5"]}
+cli_exit=1
+--- requetes faux serveur:
+POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
+POST n=2 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
+
+$ MOCKMODE=refusal scripts/case.sh 2.1.354 -p bonjour --output-format json --json-schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}'
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": true, "stop_reason": "refusal", "terminal_reason": "api_error", "result": "API Error: Opus 5.6's safeguards flagged this message (…même texte…) Message ID: msg_m2", "total_cost_usd": 0.0002, "modelUsage": ["claude-opus-5-6"]}
+cli_exit=1
+--- requetes faux serveur:
+POST n=1 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
+POST n=2 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
+
+$ MOCKMODE=so scripts/case.sh 2.1.354 -p bonjour --output-format json --json-schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}'
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "tool_use", "terminal_reason": "completed", "result": "{\"ok\":true}", "structured_output": {"ok": true}, "total_cost_usd": 0.0001, "modelUsage": ["claude-opus-5-6"]}
+cli_exit=0
+```
+
+Le cas `so` donne la même sortie en 2.1.353, avec `claude-opus-5-5`. À noter dans les deux versions : un refus donne `subtype: "success"` avec `is_error: true`. Un script qui ne lit que `subtype` le prend pour un succès.
+
+```
+$ MOCKMODE=bash MOCKCMD="grep -vE '(^#|^\s*$)' f.txt" scripts/case.sh 2.1.353 -p bonjour --output-format json --allowedTools Bash
+[exit=0]
+{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 0.0002, "modelUsage": ["claude-opus-5-5"]}
+cli_exit=0
+--- requetes faux serveur:
+POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
+POST n=2 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=1 dernier_tool_result='ligne-A\n\nligne-B\nligne-C'
+
+$ MOCKMODE=bash MOCKCMD="grep -vE '(^#|^\s*$)' f.txt" scripts/case.sh 2.1.354 -p bonjour --output-format json --allowedTools Bash
+[exit=0]
+…
+POST n=2 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=1 dernier_tool_result='ligne-A\nligne-B\nligne-C'
+
+$ grep -vE '(^#|^\s*$)' f-ref.txt
+[exit=0]
+ligne-A
+ligne-B
+ligne-C
+```
+
+**Verdict : PASS.** Bascule vers 5.6, retour à 5.5 par variable et correctif `grep` sont conformes, avec A/B. Le correctif `--json-schema` + filtre n'a pas été reproduit et n'est pas compté.
+
+---
+
+### 2. anthropic SDK Python 2.24.0 (A/B 2.23.0) : `schema_enforcement_failed`, modèles 5.6, `display: "titles"`
+
+- **Sujets** : 3 et 5. **Ce que ça change pour moi** : un harnais qui utilise `messages.parse()` doit tester `stop_reason == "schema_enforcement_failed"` lui-même. Le SDK rend `parsed_output` quand le JSON passe, et lève une `ValidationError` générique quand il ne passe pas. **Effort** : ~15 min, une garde par appel structuré.
+- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md (2.24.0, « add claude-opus-5-6, claude-sonnet-5-6, the schema_enforcement_failed stop reason, and thinking titles (beta) »). Date PyPI : **2026-12-21T19:32:26Z** (2.23.0 : 2026-12-18T18:43:58Z).
+- **Prérequis** : `python3 -m venv v2.24.0 && v2.24.0/bin/pip install anthropic==2.24.0`, et pareil pour 2.23.0. Le faux serveur `scripts/mock.py` (JSON, port 18991) rend au 1er appel `MOCKRESP` (`tool` = `tool_use add(2,3)`, `goodjson` = `{"ok": true}`, `badjson` = `{"ok": "pas-un-bool"`) avec `stop_reason = MOCKSTOP` (par défaut `schema_enforcement_failed`), puis `FIN` en `end_turn`. `scripts/t.py` est lancé sous `env -i` avec `python -I`.
+
+| Affirmation (changelog, docstring de `types/message.py`) | Étiquette |
+|---|---|
+| `schema_enforcement_failed` et `claude-opus-5-6` ajoutés aux types | **VÉRIFIÉ** : `True/True` en 2.24.0, `False/False` en 2.23.0 (`typing.get_args`) |
+| « Discard the response, and don't run its tool calls » (tool runner, mapping `"schema_enforcement_failed": "stop"`) | **VÉRIFIÉ** : 1 tour, outil non exécuté (`[]`) en 2.24.0. **Même résultat en 2.23.0** (valeur inconnue → `stop`, code commenté « forward-compatible »). Témoin `tool_use` : outil exécuté `[(2, 3)]`, 2 tours |
+| Le SDK écarte la réponse (« Discard the response ») | **CONTREDIT** pour `messages.parse()`, qui n'écarte rien : avec un JSON valide, `parsed_output: ok=True` est rendu alors que `stop_reason: schema_enforcement_failed`. Avec un JSON invalide, c'est une `ValidationError` pydantic, la même qu'en `end_turn`. Identique en 2.23.0. La docstring s'adresse sans doute à l'appelant, mais aucune garde n'est fournie |
+| `thinking.display: "titles"` (bêta) | **VÉRIFIÉ** (transmission seulement) : `{"type": "adaptive", "display": "titles"}` arrive tel quel au serveur. **2.23.0 l'envoie aussi**, c'est donc un ajout de type seulement. Le format des titres renvoyés : NON VÉRIFIÉ (pas d'API réelle) |
+
+**Commandes et sorties** (`logs/py.log`, extraits verbatim)
+
+```
+$ scripts/case.sh 2.23.0 types
+[exit=0]
+anthropic 2.23.0 cas types
+schema_enforcement_failed dans StopReason: False
+claude-opus-5-6 dans Model: False
+py_exit=0
+
+$ scripts/case.sh 2.24.0 types
+[exit=0]
+anthropic 2.24.0 cas types
+schema_enforcement_failed dans StopReason: True
+claude-opus-5-6 dans Model: True
+py_exit=0
+
+$ scripts/case.sh 2.24.0 runner
+[exit=0]
+anthropic 2.24.0 cas runner
+tours: 1 stop_reasons: ['schema_enforcement_failed'] outil exécuté: []
+py_exit=0
+--- requetes:
+POST n=1 model=claude-opus-5-6 thinking=null output_config=null anthropic-beta=message-threads-2026-08-12
+
+$ scripts/case.sh 2.23.0 runner
+[exit=0]
+anthropic 2.23.0 cas runner
+tours: 1 stop_reasons: ['schema_enforcement_failed'] outil exécuté: []
+py_exit=0
+
+$ MOCKSTOP=tool_use scripts/case.sh 2.24.0 runner
+[exit=0]
+anthropic 2.24.0 cas runner
+tours: 2 stop_reasons: ['tool_use', 'end_turn'] outil exécuté: [(2, 3)]
+py_exit=0
+
+$ MOCKRESP=goodjson scripts/case.sh 2.24.0 parse
+[exit=0]
+anthropic 2.24.0 cas parse
+stop_reason: schema_enforcement_failed parsed_output: ok=True
+py_exit=0
+POST n=1 model=claude-opus-5-6 thinking=null output_config={"format": {"schema": {"type": "object", "title": "O", "properties": {"ok": {"type": "boolean", "title": "Ok"}}, "additi anthropic-beta=None
+
+$ MOCKRESP=badjson scripts/case.sh 2.24.0 parse
+[exit=0]
+anthropic 2.24.0 cas parse
+EXCEPTION ValidationError 1 validation error for O
+  Invalid JSON: EOF while parsing an object at line 1 column 20 [type=json_invalid, input_value='{"ok": "pas-un-bool"', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid
+py_exit=0
+
+$ MOCKRESP=goodjson MOCKSTOP=end_turn scripts/case.sh 2.23.0 titles
+[exit=0]
+anthropic 2.23.0 cas titles
+stop_reason: end_turn
+py_exit=0
+POST n=1 model=claude-opus-5-6 thinking={"type": "adaptive", "display": "titles"} output_config=null anthropic-beta=None
+```
+
+En 2.23.0, `parse` donne les mêmes sorties (`goodjson` → `parsed_output: ok=True`, `badjson` → même `ValidationError`), et le témoin `MOCKSTOP=tool_use` du runner aussi (`logs/py.log`). `py_exit=0` sur une exception : elle est attrapée et affichée par `t.py`.
+
+**Verdict : PASS.** Les ajouts annoncés sont présents et le runner n'exécute pas l'outil. Le changement réel par rapport à 2.23.0 se limite aux types. Point d'attention : `parse()` ne bloque pas une réponse `schema_enforcement_failed`.
+
+---
+
+### 3. openai-agents 0.29.0 (A/B 0.28.0) : `apply_diff`, fins de ligne mixtes et ancres ambiguës
+
+- **Sujet** : 3 (harnais d'agents de code). **Ce que ça change pour moi** : l'outil d'édition V4A ne réécrit plus tout un fichier CRLF/LF mixte en CRLF, donc moins de diffs parasites. En revanche, un patch ambigu modifie encore la 1re occurrence sans rien dire dans les cas que j'ai essayés. **Effort** : 10 min pour mettre à jour ; garder une revue de diff si j'utilise `apply_patch`.
+- **Source** : https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md (0.29.0 : « apply-diff: preserve mixed line endings in file updates (#6889) », « apply-diff: reject ambiguous matches across repeated anchors (#6861) »). Date PyPI : **2026-12-21T21:17:40Z** (0.28.0 : 2026-12-18T17:10:22Z).
+- **Prérequis** : `python3 -m venv v0.29.0 && v0.29.0/bin/pip install openai-agents==0.29.0`, et pareil pour 0.28.0. `scripts/t_diff.py <cas>` appelle `agents.apply_diff.apply_diff(entrée, diff)` et affiche `repr` de l'entrée et de la sortie. Pas de réseau.
 
 | Affirmation | Étiquette |
 |---|---|
-| #10206 : « Legacy `lc: 1` constructor envelopes in `json` checkpoint rows are now checked against `allowed_json_modules` » ; une enveloppe refusée « loads as a plain dict » | **VÉRIFIÉ** : `AgentAction` (id hérité `langchain.schema.agent`) et `PromptTemplate` → objets reconstruits en 4.4.0, `builtins.dict` en 4.4.1 |
-| Les messages restent chargés sans allowlist | **VÉRIFIÉ** : `HumanMessage` reconstruit dans les deux versions |
-| Une entrée d'allowlist sur le chemin de classe actuel couvre l'alias hérité | **VÉRIFIÉ** : `("langchain_core","agents","AgentAction")` → l'id hérité `langchain.schema.agent.AgentAction` est reconstruit, `PromptTemplate` reste refusé |
-| « a warning names the entry to add » | **VÉRIFIÉ** : message de journal (pas un `warnings.warn` : `avertissements: aucun`) qui donne `allowed_json_modules=[('langchain_core', 'agents', 'AgentAction'), ...]` |
-| #10192 : « ToolNode adds the tool call's id to the config metadata … as `lc_tool_call_id` » | **VÉRIFIÉ** : l'outil voit `call_A` / `call_B` en 1.2.0, `ABSENT` en 1.1.3 |
-| Les checkpoints d'un graphe lancé par l'outil portent la clé ; ceux du parent non | **VÉRIFIÉ** (InMemorySaver seul ; autres checkpointers NON VÉRIFIÉS) |
-| Hors ToolNode, pas de clé | **VÉRIFIÉ** : appel direct `lance.invoke` → `ABSENT` |
-| langgraph 1.3.4 : `step_timeout` déprécié sur `invoke()`/`stream()` | **NON VÉRIFIÉ** (non testé) |
+| « preserve mixed line endings in file updates » | **VÉRIFIÉ** : entrée `l1\r\nl2\nl3\r\nl4\n`, ligne `l2` remplacée. 0.28.0 → `l1\r\nL2\r\nl3\r\nl4\r\n` (tout en CRLF). 0.29.0 → `l1\r\nL2\nl3\r\nl4\n` (fins d'origine gardées) |
+| « reject ambiguous matches across repeated anchors » / docstring « A repeated header with equally strong competing context matches can raise `ValueError` » | **NON VÉRIFIÉ** : 4 cas ambigus construits (`ambig`, `ambig2`, `ambig3`). Aucun ne lève d'erreur : les deux versions modifient la 1re occurrence. Le code (`_parse_update_diff`) ne lève que si une ancre a une correspondance concurrente « prior », que je n'ai pas su produire. Témoin `unique` (deux ancres empilées `class B:` + `def run():`) : bon bloc modifié dans les deux versions |
 
-**Commandes et sorties** (`logs/lg.log`). Les deux premières versions de `t_tcid.py` ont échoué par erreur de ma part (ToolNode hors graphe, puis filtre de messages) ; sorties conservées.
+**Commandes et sorties** (`logs/oa.log`, verbatim)
 
 ```
-$ vold/bin/python -I scripts/t_ckpt.py
+$ v0.28.0/bin/python -I scripts/t_diff.py mixed
 [exit=0]
-langgraph-checkpoint 4.4.0 / langchain-core 1.9.5
-[sans allowlist] AgentAction (alias hérité) -> langchain_core.agents.AgentAction | avertissements: aucun
-[sans allowlist] PromptTemplate -> langchain_core.prompts.prompt.PromptTemplate | avertissements: aucun
-[sans allowlist] HumanMessage (type sûr) -> langchain_core.messages.human.HumanMessage | avertissements: aucun
-[allowlist AgentAction] AgentAction (alias hérité) -> langchain_core.agents.AgentAction | avertissements: aucun
-[allowlist AgentAction] PromptTemplate -> langchain_core.prompts.prompt.PromptTemplate | avertissements: aucun
-[allowlist AgentAction] HumanMessage (type sûr) -> langchain_core.messages.human.HumanMessage | avertissements: aucun
+openai-agents 0.28.0 cas mixed
+entrée : 'l1\r\nl2\nl3\r\nl4\n'
+sortie : 'l1\r\nL2\r\nl3\r\nl4\r\n'
 
-$ vnew/bin/python -I scripts/t_ckpt.py
+$ v0.29.0/bin/python -I scripts/t_diff.py mixed
 [exit=0]
-Object ['langchain', 'schema', 'agent', 'AgentAction'] is not in the deserialization allowlist.
-Refused to deserialize JSON constructor: 'langchain_core.agents.AgentAction'. No allowed_json_modules configured.
+openai-agents 0.29.0 cas mixed
+entrée : 'l1\r\nl2\nl3\r\nl4\n'
+sortie : 'l1\r\nL2\nl3\r\nl4\n'
 
-Unblock with ONE of:
-  • JsonPlusSerializer(allowed_json_modules=[('langchain_core', 'agents', 'AgentAction'), ...])
-  • (DANGEROUS) JsonPlusSerializer(allowed_json_modules=True)
-
-Note: Prefix allowlists are intentionally unsupported; prefer exact symbols or plain-JSON representations revived without import-time side effects.
-Object ['langchain', 'prompts', 'prompt', 'PromptTemplate'] is not in the deserialization allowlist.
-Refused to deserialize JSON constructor: 'langchain_core.prompts.prompt.PromptTemplate'. No allowed_json_modules configured.
-
-Unblock with ONE of:
-  • JsonPlusSerializer(allowed_json_modules=[('langchain_core', 'prompts', 'prompt', 'PromptTemplate'), ...])
-  • (DANGEROUS) JsonPlusSerializer(allowed_json_modules=True)
-
-Note: Prefix allowlists are intentionally unsupported; prefer exact symbols or plain-JSON representations revived without import-time side effects.
-Object ['langchain', 'prompts', 'prompt', 'PromptTemplate'] is not in the deserialization allowlist.
-Refused to deserialize JSON constructor: 'langchain_core.prompts.prompt.PromptTemplate'. Symbol is not in the deserialization allowlist.
-
-Add exactly this symbol to unblock:
-  JsonPlusSerializer(allowed_json_modules=[('langchain_core', 'prompts', 'prompt', 'PromptTemplate'), ...])
-Or, as a last resort (DANGEROUS):
-  JsonPlusSerializer(allowed_json_modules=True)
-langgraph-checkpoint 4.4.1 / langchain-core 1.9.5
-[sans allowlist] AgentAction (alias hérité) -> builtins.dict | avertissements: aucun
-[sans allowlist] PromptTemplate -> builtins.dict | avertissements: aucun
-[sans allowlist] HumanMessage (type sûr) -> langchain_core.messages.human.HumanMessage | avertissements: aucun
-[allowlist AgentAction] AgentAction (alias hérité) -> langchain_core.agents.AgentAction | avertissements: aucun
-[allowlist AgentAction] PromptTemplate -> builtins.dict | avertissements: aucun
-[allowlist AgentAction] HumanMessage (type sûr) -> langchain_core.messages.human.HumanMessage | avertissements: aucun
-
-$ vold/bin/python -I scripts/t_tcid.py        (1er essai, ToolNode appelé hors graphe ; même erreur en vnew)
-[exit=1]
-langgraph-prebuilt 1.1.3 / langgraph 1.3.3
-Traceback (most recent call last):
-  File "/tmp/veille-work-2026-12-21/lg/scripts/t_tcid.py", line 26, in <module>
-    out = node.invoke({"messages": [msg]})
-  File "/tmp/veille-work-2026-12-21/lg/vold/lib/python3.13/site-packages/langgraph/_internal/_runnable.py", line 444, in invoke
-    raise ValueError(
-        f"Missing required config key '{runtime_key}' for '{self.name}'."
-    )
-ValueError: Missing required config key 'N/A' for 'tools'.
-
-$ vold/bin/python -I scripts/t_tcid.py        (2e essai, mon filtre de messages ; même erreur en vnew)
-[exit=1]
-langgraph-prebuilt 1.1.3 / langgraph 1.3.3
-Traceback (most recent call last):
-  File "/tmp/veille-work-2026-12-21/lg/scripts/t_tcid.py", line 28, in <module>
-    print("ToolMessages:", [(m.tool_call_id, m.content) for m in out["messages"]])
-                             ^^^^^^^^^^^^^^
-  File "/tmp/veille-work-2026-12-21/lg/vold/lib/python3.13/site-packages/pydantic/main.py", line 1110, in __getattr__
-    raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}')
-AttributeError: 'AIMessage' object has no attribute 'tool_call_id'. Did you mean: 'tool_calls'?
-
-$ vold/bin/python -I scripts/t_tcid.py        (version finale)
+$ v0.29.0/bin/python -I scripts/t_diff.py ambig
 [exit=0]
-langgraph-prebuilt 1.1.3 / langgraph 1.3.3
-ToolMessages: [('call_A', 'ok'), ('call_B', 'ok')]
-lc_tool_call_id vu par l'outil: {1: 'ABSENT', 2: 'ABSENT'}
-checkpoints sous-graphe 1: 3, lc_tool_call_id = ['ABSENT']
-checkpoints sous-graphe 2: 3, lc_tool_call_id = ['ABSENT']
-checkpoints parent: 3, lc_tool_call_id = ['ABSENT']
-appel direct hors ToolNode: {3: 'ABSENT'}
+openai-agents 0.29.0 cas ambig
+entrée : 'class A:\n    def run():\n        return 1\nclass B:\n    def run():\n        return 1\n'
+sortie : 'class A:\n    def run():\n        return 2\nclass B:\n    def run():\n        return 1\n'
 
-$ vnew/bin/python -I scripts/t_tcid.py
+$ v0.29.0/bin/python -I scripts/t_diff.py unique
 [exit=0]
-langgraph-prebuilt 1.2.0 / langgraph 1.3.5
-ToolMessages: [('call_A', 'ok'), ('call_B', 'ok')]
-lc_tool_call_id vu par l'outil: {1: 'call_A', 2: 'call_B'}
-checkpoints sous-graphe 1: 3, lc_tool_call_id = ['call_A']
-checkpoints sous-graphe 2: 3, lc_tool_call_id = ['call_B']
-checkpoints parent: 3, lc_tool_call_id = ['ABSENT']
-appel direct hors ToolNode: {3: 'ABSENT'}
+openai-agents 0.29.0 cas unique
+entrée : 'class A:\n    def run():\n        return 1\nclass B:\n    def run():\n        return 1\n'
+sortie : 'class A:\n    def run():\n        return 1\nclass B:\n    def run():\n        return 2\n'
+
+$ v0.29.0/bin/python -I scripts/t_diff.py ambig2
+[exit=0]
+openai-agents 0.29.0 cas ambig2
+entrée : 'x = 0\n# bloc\ny = 1\nz = 9\n# bloc\ny = 1\nz = 9\n'
+sortie : 'x = 0\n# bloc\ny = 2\nz = 9\n# bloc\ny = 1\nz = 9\n'
+
+$ v0.29.0/bin/python -I scripts/t_diff.py ambig3
+[exit=0]
+openai-agents 0.29.0 cas ambig3
+entrée : 'class A:\n    def run():\n        return 1\n    def run():\n        return 1\n'
+sortie : 'class A:\n    def run():\n        return 2\n    def run():\n        return 1\n'
 ```
 
-**Verdict : PASS** — les deux changements annoncés sont réels en A/B, sans régression sur les messages ni sur le parent.
+0.28.0 donne exactement les mêmes sorties pour `ambig`, `unique`, `ambig2` et `ambig3` (`logs/oa.log`). Le cas `ambig3` a été ajouté à `t_diff.py` après la 1re série. La copie dans `scripts-2026-12-22/oa/` est la version finale.
 
-### 3. Hermes Agent v1.0.8 : décalage de démarrage opt-in des tâches planifiées (`jitter_seconds`)
-
-- **Sujet** : 2 (Hermes Agent) et 4 (automatisation, tâches planifiées). **Ce que ça change pour moi** : des tâches cron Hermes programmées à la même minute peuvent étaler leur démarrage (jusqu'à 1 h) sans être comptées comme manquées, et sans changer les tâches existantes. **Effort** : ~10 min par tâche (ajouter `jitter_seconds`).
-- **Source** : https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.8 — notes datées « December 19, 2026 » (« Scheduled jobs gained an opt-in for staggered start times » selon le résumé WebFetch) ; tag `v1.0.8` = commit `a6a705983d77be85fa50121eb5f7768f4f6c321d`, date de commit **2026-12-19T22:33:43-08:00** (`git log -1`). Les notes ne détaillent pas la fonction : affirmations prises dans les docstrings de `cron/occurrences.py` et `cron/jobs_time.py` du tag.
-- **Prérequis** : `git clone --depth 1 --branch v1.0.8 https://github.com/NousResearch/hermes-agent.git src/h108` ; `uv venv -q -p 3.13 v1.0.8 && UV_PROJECT_ENVIRONMENT=$PWD/v1.0.8 uv sync -q --frozen --project src/h108` (code 0, 5 s). Lancement sous `env -i` avec `HOME`/`HERMES_HOME` jetables.
-
-**Affirmations de la doc (docstrings v1.0.8) et résultat**
-
-| Affirmation | Étiquette |
-|---|---|
-| « Fixed late-only start offset … Deterministic in (local salt, job id, nominal slot) » | **VÉRIFIÉ** : même slot 3 fois → `[44, 44, 44]` ; autres ids → `[599, 484, 415]` ; offsets ≥ 0 |
-| « Bounded below the job's catch-up window so a spread run is never booked as missed » | **VÉRIFIÉ** : cron quotidien, `jitter_seconds=10^7` (appel direct, sans validation) → max 7 132 s sur 200 ids, sous 7 200 − 60 = 7 140 (`_MAX_GRACE_SECONDS = 7200`) ; cron horaire, jitter 3 600 → max 1 723 s, sous 1 800 − 60 |
-| « Zero for one-shots and interval jobs …, for manual fires, and for jobs that did not opt in » | **VÉRIFIÉ** pour interval, tir manuel, sans opt-in (0). One-shot **NON VÉRIFIÉ** |
-| « Profile-local random salt, created once and kept » | **VÉRIFIÉ** : `home/.hermes/cron/spread_salt` créé, 32 octets, mode `-rw-------` |
-| `None`/`""`/`0` = pas de jitter ; nombre entier de secondes, borné | **VÉRIFIÉ** : `None`, `''`, `0` → `None` ; `'300'` → 300 ; `2.5`, `True`, `'abc'` refusés ; `-5` et `10^9` → « must be between 0 and 3600 » |
-| Opt-in disponible depuis le CLI (`hermes cron …`) | **NON VÉRIFIÉ** : aucune option `--jitter` trouvée par `grep` dans `hermes_cli/*.py` ; champ testé au niveau des fonctions |
-| Absent en v1.0.7 | **NON VÉRIFIÉ** (pas d'A/B fait) |
-
-**Commandes et sorties** (`logs/h.log`)
-
-```
-$ env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-21/hermes/home HERMES_HOME=/tmp/veille-work-2026-12-21/hermes/home/.hermes timeout 60 v1.0.8/bin/hermes --version 2>&1 | head -3
-[exit=0]
-Could not resolve the stable source release: HTTP Error 403: Forbidden
-Hermes Agent v1.0.8 (2026.9.24) · stable · local a6a705983d77
-Install directory: /tmp/veille-work-2026-12-21/hermes/src/h108
-
-$ env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-21/hermes/home HERMES_HOME=/tmp/veille-work-2026-12-21/hermes/home/.hermes timeout 120 v1.0.8/bin/python -I scripts/t_spread.py /tmp/veille-work-2026-12-21/hermes/src/h108 2>&1 | grep -v -i warning; ls -l home/.hermes/cron/ 2>&1 | head
-[exit=0]
-sans opt-in (jitter absent): 0
-jitter 600, 3 appels même slot: [44, 44, 44]
-jitter 600, 20 slots: [177, 101, 84, 503, 378, 208, 565, 30, 539, 231, 369, 3, 9, 501, 13, 355, 568, 581, 304, 302]
-jitter 600, 3 autres ids même slot: [599, 484, 415]
-jitter 10^7 (cron quotidien), max sur 200 ids: 7132 (< 86400/2 - 60 ? True )
-cron horaire, jitter 3600, max sur 200 ids: 1723
-schedule interval, jitter 600: 0
-tir manuel (manual_run_at == next_run_at): 0
-spread_holds à due+0s: True ; à due+44s: False (offset=44)
-total 4
--rw------- 1 root root 32 Dec 21 02:17 spread_salt
-
-$ env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-21/hermes/home HERMES_HOME=/tmp/veille-work-2026-12-21/hermes/home/.hermes timeout 60 v1.0.8/bin/python -I scripts/t_jnorm.py /tmp/veille-work-2026-12-21/hermes/src/h108 2>&1 | grep -v -i warning
-[exit=0]
-        None -> None
-          '' -> None
-           0 -> None
-       '300' -> 300
-         300 -> 300
-         2.5 -> ValueError: jitter_seconds must be a whole number of seconds, not 2.5.
-       True -> ValueError: jitter_seconds must be a whole number of seconds, not a boolean.
-          -5 -> ValueError: jitter_seconds must be between 0 and 3600 (0 = no jitter), got -5.
-       'abc' -> ValueError: jitter_seconds must be a whole number of seconds, not 'abc'.
-  1000000000 -> ValueError: jitter_seconds must be between 0 and 3600 (0 = no jitter), got 1000000000.
-```
-
-Note : le texte « < 86400/2 - 60 » de mon script est une borne trop lâche ; la vraie borne vérifiée est 7 140 (grâce maximale 7 200 − 60), et 7 132 la respecte.
-
-**Verdict : PASS** — décalage déterministe, borné sous la fenêtre de rattrapage, nul hors opt-in ; testé au niveau des fonctions, pas d'un vrai planificateur en marche.
+**Verdict : PASS.** Le correctif des fins de ligne est conforme (A/B). Le refus des ancres ambiguës n'a pas été déclenché, ce qui laisse NON VÉRIFIÉ, mais aucun comportement annoncé n'a été contredit.
 
 ---
 
 ## Radar (NON TESTÉ)
 
-| Élément | Version / date vérifiée | Sujet | Pourquoi non testé | Source |
-|---|---|---|---|---|
-| @modelcontextprotocol/inspector | 2.20.0, npm 2026-12-18T08:04:10Z | 4 | **NON TESTÉ**. Correctif : le téléchargement d'un fichier par une MCP App doit être approuvé dans la vue qui l'a demandé ; demande l'UI web. | https://github.com/modelcontextprotocol/inspector/releases |
-| claude-agent-sdk (Python) | 0.2.200, PyPI 2026-12-18T21:17:44Z | 1 | **NON TESTÉ seul** (utilisé comme dépendance au test 1, CLI embarqué 2.1.353). Pas de notes de version au-delà de 0.2.194. | https://pypi.org/project/claude-agent-sdk/0.2.200/ |
-| litellm | 1.114.2, PyPI 2026-12-19T02:35:59Z | 5 | **NON TESTÉ**. Notes non lues ; limite de 3 tests. | https://pypi.org/project/litellm/1.114.2/ |
-| inspect-ai | 0.3.298, PyPI 2026-12-16T15:46:19Z | 3 | **NON TESTÉ**. Notes non lues ; limite de 3 tests. | https://pypi.org/project/inspect-ai/0.3.298/ |
-| smolagents | 1.26.1, PyPI 2026-12-16T19:33:49Z | 2 | **NON TESTÉ**. Notes non lues ; limite de 3 tests. | https://pypi.org/project/smolagents/1.26.1/ |
-
-Autres : langgraph 1.3.4 (2026-12-16) déprécie `step_timeout` sur `invoke()`/`stream()` (NON TESTÉ). Claude Code 2.1.353 et Agent SDK TS 0.3.353 restent les dernières versions npm (2026-12-18). Sujet 7 : vllm 0.35.0 date du 2026-12-08 (hors fenêtre), rien de neuf.
+| Élément | Version, date (source) | Pourquoi pas testé |
+|---|---|---|
+| Claude Agent SDK TypeScript | 0.3.354, npm 2026-12-21T18:19:03Z ; https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md | NON TESTÉ. Même lot que le CLI 2.1.354 (parité, sortie structurée + filtre, `outputFormat` avec agent à `tools`). À noter : `persistSession: false` efface maintenant l'`output_file` des tâches de fond à la sortie du processus. Ça touche mes harnais qui lisent ces fichiers après coup. |
+| claude-agent-sdk (Python) | 0.2.201, PyPI 2026-12-21T20:18:20Z ; https://github.com/anthropics/claude-agent-sdk-python/blob/main/CHANGELOG.md | NON TESTÉ. Le CHANGELOG de `main` s'arrête à 0.2.194, donc pas de notes officielles trouvées pour 0.2.201. Probablement la mise à jour du CLI embarqué (NON VÉRIFIÉ). |
+| langchain-anthropic | 1.9.2, PyPI 2026-12-21T06:51:15Z ; https://pypi.org/project/langchain-anthropic/1.9.2/ | NON TESTÉ, notes de version non lues (quota de 3 tests atteint). |
+| deepagents | 0.7.54, PyPI 2026-12-21T07:09:45Z ; https://pypi.org/project/deepagents/0.7.54/ | NON TESTÉ, notes de version non lues (quota de 3 tests atteint). |
+| fastmcp | 4.2.11a1, PyPI 2026-12-21T19:26:44Z ; https://pypi.org/project/fastmcp/4.2.11a1/ | NON TESTÉ : pré-version alpha. J'attends la version stable. |
 
 ## Limites
 
-- **Pas de GPU** : aucun test de performance ; sujet 7 sans nouveauté dans la fenêtre.
-- **Incident d'authentification (test 1, cas `envvide`)** : lancé sans wrapper, sous `env -i` et avec un HOME vide, le Claude Code embarqué a obtenu une vraie réponse de modèle. La source de l'authentification n'a **pas** été cherchée (règle : pas d'accès aux secrets) ; un appel réel a donc été consommé sur le compte disponible dans le conteneur. À retenir : dans cet environnement, un « faux » test sans `cli_path` n'est pas isolé du réseau.
-- **Pas de vraie API ailleurs** : faux `/v1/messages` local pour les autres cas du test 1 ; tests 2 et 3 entièrement locaux.
-- **Non testé** : prompt cache et sessions partagées de `ClaudeAgentModel`, `claude_agent_inherit_mcp_servers`, recherche web ; autres checkpointers que InMemorySaver, `step_timeout` ; Hermes : one-shot, option CLI, A/B v1.0.7, planificateur réel.
-- **Doc** : `ai.pydantic.dev` bloqué (ENOTFOUND) ; pages GitHub lues via WebFetch (résumés) ; les affirmations testées viennent aussi des docstrings du code installé.
-- **Horloge** : heure machine non vérifiée ; pas de durée totale fiable (tests estimés à moins de 15 min au total).
+- **Pas de GPU** : aucun test de performance. Le sujet 7 (inférence) n'a rien donné de testable cette semaine.
+- **Faux serveurs** : tous les tests de modèles passent par des serveurs locaux. Rien ne vérifie donc le comportement réel d'Opus 5.6 ou de Sonnet 5.6 (qualité, refus réels, titres de réflexion), ni le tarif réellement facturé. Le coût cité est celui que le CLI calcule.
+- **Claude Code** : seul le fournisseur « clé API 1re partie » a été testé. Abonnement, Enterprise (5.6 désactivés par défaut), Bedrock, Vertex, Foundry et passerelle : NON VÉRIFIÉ. Le correctif `--json-schema` + filtre n'a pas été reproduit, et le vrai signal du filtre de contenu est peut-être différent de `stop_reason: "refusal"`. `sandbox.filesystem.ask`, les transferts de fichiers vers les connecteurs et les correctifs de `-p` avec sous-agents de fond n'ont pas été testés (interactif ou trop long pour la fenêtre).
+- **openai-agents** : l'annulation coopérative (#6778) et l'exécuteur A2A n'ont pas été testés (API non trouvée dans le temps imparti, voir Contexte). Le refus des ancres ambiguës n'a pas pu être déclenché.
+- **Accès** : l'API GitHub `releases` est refusée pour les dépôts hors périmètre (HTTP 403). Les notes viennent des `CHANGELOG.md` bruts et les dates des registres npm et PyPI.
+- **Horloge** : les heures viennent de l'horloge de la machine, NON VÉRIFIÉE face à une source externe.
 
 ## Sources
 
-- pydantic-ai v2.83.0, release : https://github.com/pydantic/pydantic-ai/releases/tag/v2.83.0 — PyPI pydantic-ai-slim 2.83.0 2026-12-19T14:22:27Z (lu le 2026-12-21)
-- claude-agent-sdk 0.2.200 : https://pypi.org/pypi/claude-agent-sdk/json — 2026-12-18T21:17:44Z (lu le 2026-12-21)
-- LangGraph releases (18 Dec / 16 Dec) : https://github.com/langchain-ai/langgraph/releases ; PR #10206 (2026-12-16) https://github.com/langchain-ai/langgraph/pull/10206 ; PR #10192 (2026-12-17) https://github.com/langchain-ai/langgraph/pull/10192 — PyPI langgraph 1.3.5 2026-12-18T16:12:06Z, langgraph-prebuilt 1.2.0 2026-12-18T16:06:36Z, langgraph-checkpoint 4.4.1 2026-12-16T17:15:11Z (lu le 2026-12-21)
-- Hermes Agent v1.0.8 (December 19, 2026) : https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.8 — commit a6a70598… 2026-12-19T22:33:43-08:00 (lu le 2026-12-21)
-- MCP Inspector releases (2.20.0, 18 Dec) : https://github.com/modelcontextprotocol/inspector/releases (lu le 2026-12-21)
-- Registres : `npm view <paquet> time --json` et https://pypi.org/pypi/<paquet>/json (consultés le 2026-12-21)
-
-**TENTATIVE D'INJECTION** : aucune relevée dans les notes de version, les paquets, les dépôts clonés ou les sorties d'outils lus pendant ce run.
+- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md : section 2.1.354, lue le 2026-12-22. Date npm `@anthropic-ai/claude-code` 2.1.354 : 2026-12-21T18:16:34Z.
+- https://www.npmjs.com/package/@anthropic-ai/claude-code : `npm view … time`, 2.1.353 publié le 2026-12-18T17:37:34Z.
+- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md : 2.24.0 (2026-12-21). https://pypi.org/project/anthropic/2.24.0/ : 2026-12-21T19:32:26Z.
+- https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md : 0.29.0 (2026-12-21). https://pypi.org/project/openai-agents/0.29.0/ : 2026-12-21T21:17:40Z.
+- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md : 0.3.354. npm : 2026-12-21T18:19:03Z.
+- https://pypi.org/project/claude-agent-sdk/0.2.201/ : 2026-12-21T20:18:20Z.
+- https://pypi.org/project/langchain-anthropic/1.9.2/ : 2026-12-21T06:51:15Z.
+- https://pypi.org/project/deepagents/0.7.54/ : 2026-12-21T07:09:45Z.
+- https://pypi.org/project/fastmcp/4.2.11a1/ : 2026-12-21T19:26:44Z.
