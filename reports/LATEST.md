@@ -1,283 +1,370 @@
-# Veille IA — 2026-12-22
+# Veille IA — 2026-12-23
 
 ## TL;DR
 
-- **Run du 2026-12-22** (fenêtre du 2026-12-15 au 2026-12-22) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Fait marquant : **Opus 5.6 et Sonnet 5.6** sortent, et deviennent les modèles par défaut de Claude Code 2.1.354.
-- **Claude Code 2.1.354 : PASS (A/B 2.1.353).** Sans réglage, `-p` envoie `claude-opus-5-6` (avant `claude-opus-5-5`), `--model sonnet` → `claude-sonnet-5-6`. `ANTHROPIC_DEFAULT_OPUS_MODEL` ramène bien à 5.5. Le coût que le CLI calcule pour 5.6 est le même que pour 5.5 (24 $ / 12 $ pour 1 M jetons en entrée + 1 M en sortie). Correctif `grep -vE` VÉRIFIÉ. Le correctif `--json-schema` + filtre n'a pas été reproduit.
-- **anthropic SDK Python 2.24.0 : PASS (A/B 2.23.0).** Il ajoute `schema_enforcement_failed` et les modèles 5.6 aux types. Le tool runner s'arrête sans lancer l'outil, comme en 2.23.0. ⚠ `messages.parse()` **rend quand même `parsed_output`** quand le JSON passe, malgré la consigne « Discard the response » : c'est à mon code de tester `stop_reason`.
-- **openai-agents 0.29.0 : PASS (A/B 0.28.0).** `apply_diff` garde les fins de ligne mixtes (avant, tout passait en CRLF). Le refus des ancres ambiguës n'a pas pu être déclenché : dans 4 cas ambigus, le 1er bloc est modifié sans erreur dans les deux versions (NON VÉRIFIÉ).
-- Aucune tentative d'injection. Tous les appels de modèle visaient un faux serveur local : aucun appel réel consommé. Pas de GPU, donc aucun test de performance.
+- **Run du 2026-12-23** (fenêtre du 2026-12-16 au 2026-12-23) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Claude Code 2.1.355 et 2.1.356 n'annoncent que « Bug fixes and reliability improvements » : rien à tester.
+- **anthropic SDK Python 2.25.0 : PASS (A/B 2.24.0).** `BetaAutoResumeMiddleware` reprend un tour coupé à `max_tokens` avec le jeton `resumption` : 3 requêtes donnent 1 seule réponse, `usage` cumulé, et ça marche aussi en streaming. ⚠ Si la reprise échoue (500), l'appel lève une exception et **le texte déjà reçu est perdu**. Le contenu reste en **3 blocs texte séparés** : un code qui ne lit que `content[0].text` ne voit que le début.
+- **fastmcp 4.2.11 : PASS (A/B 4.2.10).** Un outil ou une ressource désactivé après mise en cache n'est plus servi par `ResponseCachingMiddleware` (avant : servi depuis le cache). Mais **`list_tools` montre encore l'outil désactivé** dans les deux versions. Le modèle `x://{a*}/{b*}/{a*}` répond en 0,014 s sur 12 805 caractères, contre 21,2 s en 4.2.10.
+- **mcp SDK Python 2.4.1 : PASS (A/B 2.4.0).** En transport 2026-07-28, des arguments imbriqués sur plus de 197 niveaux sont refusés (`Parse error`, avec l'`id` de la requête). La 2.4.0 acceptait 5 000 niveaux. Les logs de `configure_logging()` sont coupés à 4 096 caractères.
+- Aucune tentative d'injection. Aucun appel de modèle réel : le SDK anthropic visait un faux serveur local. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-22/<élément>/` (`cc`, `py`, `oa`). Commandes lancées via `bin/run <journal> "<commande>"` (même wrapper qu'aux runs précédents). Il consigne la commande, `[exit=…]` (code de sortie de toute la ligne shell, donc du dernier élément d'un tube) et la sortie tronquée à 40 lignes. Dans les scripts `case.sh`, `cli_exit` / `py_exit` donnent le code du programme testé lui-même.
-- **Machine** : Linux x86_64, Python 3.13.18, Node 22.24.0 (`/opt/node22/bin`). Un dossier npm ou un venv par version. Pas de GPU.
-- **Pas d'appel réel** : Claude Code tourne sous `env -i` avec `ANTHROPIC_BASE_URL=http://127.0.0.1:18990`, la fausse clé `fausse-cle-test` et `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. Chaque cas montre ses requêtes dans le journal du faux serveur. Le SDK Python vise `http://127.0.0.1:18991`. Le test `apply_diff` ne fait aucun appel réseau.
-- **Détection** : versions et dates tirées de `npm view <paquet> time --json` et de `https://pypi.org/pypi/<paquet>/json`. Les notes viennent des `CHANGELOG.md` officiels (raw.githubusercontent.com) : l'API GitHub `releases` de ces dépôts est refusée à cette session (HTTP 403, dépôt hors périmètre).
-- **Sélection** : (1) Claude Code 2.1.354, sujets 1 et 5 : nouveaux modèles par défaut, donc une décision de coût et de modèle. (2) anthropic 2.24.0, sujets 3 et 5 : nouveau `stop_reason` qui touche la reprise sur erreur d'un harnais. (3) openai-agents 0.29.0, sujet 3 : `apply_diff` est l'outil d'édition de fichiers d'un agent de code. L'annulation coopérative (#6778) de cette version aurait été plus centrale, mais je n'ai trouvé ni API publique ni doc pour la tester en moins de 10 min (code interne `run_internal/run_cancellation.py`). J'ai donc pris les 2 correctifs `apply-diff` (#6889, #6861).
-- **B5** : la dernière ligne de `tested.md` pour chaque élément porte claude-code 2.1.353, anthropic 2.23.0 et openai-agents 0.28.0. Les versions testées ici n'y figurent pas.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-22/`](scripts-2026-12-22/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-22/bin/` et les scripts dans `/tmp/veille-work-2026-12-22/<élément>/scripts/`, créer `logs/`, installer les versions indiquées, puis lancer les commandes ci-dessous depuis `/tmp/veille-work-2026-12-22/<élément>/`.
-- **Durée** : chaque commande a pris moins de 15 s, et l'ensemble des tests environ 30 min. Aucun test n'a approché la limite de 10 min.
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-23/<élément>/` (`py`, `fm`, `mcp`). Les commandes passent par `bin/run <journal> "<commande>"`, le même wrapper qu'aux runs précédents. Il consigne la commande, `[exit=…]` (code de sortie de toute la ligne shell, donc du dernier élément d'un tube) et la sortie tronquée à 40 lignes. Dans les `case.sh`, `py_exit` / `client_exit` donnent le code du programme testé.
+- **Machine** : Linux x86_64, Python 3.13.18, un venv par version (`v<version>/`), installation par `pip install <paquet>==<version>`. Pas de GPU.
+- **Détection** : versions et dates tirées de `npm view <paquet> time --json` et de `https://pypi.org/pypi/<paquet>/json`. Les notes viennent des CHANGELOG officiels (raw.githubusercontent.com) et des pages de release GitHub (lues avec WebFetch).
+- **Sélection** : (1) anthropic 2.25.0, sujets 1 et 3 : la reprise d'un tour coupé, c'est de la reprise sur erreur pour mes harnais. (2) fastmcp 4.2.11, sujets 3 et 4 : correctifs de sécurité sur un serveur MCP que j'utilise. (3) mcp 2.4.1, sujet 3 : ça durcit le SDK MCP officiel, avec un risque de compatibilité. Claude Code 2.1.355/2.1.356 et Agent SDK 0.3.355/0.3.356 n'ont aucune note testable. pydantic-ai 2.84.0 est une très grosse release (Harness 1.0). Je l'ai mise au Radar parce que ses changements de rupture demandent plus de 10 min de montage.
+- **B5** : dans `tested.md`, les dernières versions testées sont anthropic 2.24.0, fastmcp 4.2.10 et mcp 2.4.0. Les versions testées ici n'y figurent pas.
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-23/`](scripts-2026-12-23/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-23/bin/` et les scripts dans `/tmp/veille-work-2026-12-23/<élément>/scripts/`, créer `logs/`, puis créer les venvs `v<version>` avec les versions indiquées. Lancer ensuite les commandes ci-dessous depuis `/tmp/veille-work-2026-12-23/<élément>/`.
+- **Durée** : la commande la plus longue a pris environ 25 s (4.2.10, URI de 12 805 car.). L'ensemble des tests a pris environ 25 min.
 
 ---
 
 ## Tests
 
-### 1. Claude Code 2.1.354 (A/B 2.1.353) : modèles 5.6 par défaut, `--json-schema` + filtre, `grep -vE`
+### 1. anthropic SDK Python 2.25.0 (A/B 2.24.0) : `resumption` et `BetaAutoResumeMiddleware`
 
-- **Sujets** : 1 et 5. **Ce que ça change pour moi** : mes tâches `claude -p` sans `--model` passent sur Opus 5.6 dès la mise à jour, au même coût affiché que 5.5. Pour rester sur 5.5, il faut `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5` (VÉRIFIÉ). **Effort** : 5 min pour épingler le modèle dans les tâches planifiées, ou rien si 5.6 convient.
-- **Source** : https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md (section 2.1.354). Dates npm : 2.1.354 **2026-12-21T18:16:34Z**, 2.1.353 2026-12-18T17:37:34Z.
-- **Prérequis** : `npm i @anthropic-ai/claude-code@2.1.353` dans `v2.1.353/` et `@2.1.354` dans `v2.1.354/`. Les deux `claude --version` répondent `2.1.353 (Claude Code)` et `2.1.354 (Claude Code)`.
-- **Montage** : `scripts/case.sh <version> <args>` lance `mock_api.py`, un faux `/v1/messages` en SSE. Il consigne le modèle demandé, l'effort, le nombre d'outils, la présence de `StructuredOutput` et le dernier `tool_result`. Le CLI tourne dans un HOME et un projet jetables (`f.txt` de test). `resume.py` réduit le JSON de sortie aux clés utiles. `MOCKMODE` : `text` (réponse texte), `refusal` (texte + `stop_reason: "refusal"`), `so` (appel `StructuredOutput {"ok": true}`), `bash` (appel Bash `MOCKCMD`). `MOCKIN` / `MOCKOUT` fixent les jetons annoncés.
+- **Sujets** : 1 et 3. **Ce que ça change pour moi** : une réponse longue coupée à `max_tokens` peut être terminée en un seul appel, sans recoller le texte moi-même. En revanche, une reprise qui échoue fait perdre la partie déjà reçue, et il faut concaténer tous les blocs texte. **Effort** : 30 min pour l'ajouter à un client et adapter la lecture de `content`.
+- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, section 2.25.0 (2026-12-22). PyPI : 2.25.0 publié le **2026-12-22T18:33:59Z**, 2.24.0 le 2026-12-21T19:32:26Z. Doc testée : le changelog plus la docstring de `anthropic/lib/middleware/_auto_resume.py` (installée avec le paquet).
+- **Montage** : `scripts/mock_api.py` est un faux `/v1/messages` sur le port 18991. Sans jeton, il répond `"Bonjour "` avec `stop_reason: max_tokens` et `stop_details.resumption = {type: available, token: T1}`. Avec `T1`, il répond `"le "` (jeton `T2`), puis `"monde"` avec `end_turn`. Modes : `loop` coupe toujours, `fail` renvoie 500 à toute reprise, `nores` envoie `resumption: unavailable`. Le serveur consigne l'en-tête `anthropic-beta`, le champ `resumption` et le dernier message reçu. `scripts/client.py <cas>` utilise la fausse clé `fausse-cle-test` et `max_retries=1`, avec `max_tokens=5`. `scripts/case.sh <version> <mode> <cas>` enchaîne le tout.
 
-**Affirmations du changelog et résultat**
+**Affirmations et résultat**
 
-| Affirmation | Étiquette |
+| Affirmation (changelog / docstring) | Étiquette |
 |---|---|
-| « Added Claude Opus 5.6 (`claude-opus-5-6`), now the default Opus model on most plans and providers » | **VÉRIFIÉ** (clé API, 1re partie) : sans `--model`, 2.1.353 envoie `claude-opus-5-5`, 2.1.354 envoie `claude-opus-5-6`. Même chose avec `--model opus` |
-| « Added Claude Sonnet 5.6 … now the default Sonnet model » | **VÉRIFIÉ** : `--model sonnet` → `claude-sonnet-5-5` en 2.1.353, `claude-sonnet-5-6` en 2.1.354 |
-| « $4/$20 per Mtok » (Opus 5.6), « $2/$10 » (Sonnet 5.6) | **VÉRIFIÉ** dans le calcul du CLI : 1 M jetons en entrée + 1 M en sortie → `total_cost_usd` 24 (Opus) et 12 (Sonnet). Le CLI calcule **les mêmes montants pour 5.5**. Tarif réel facturé : NON VÉRIFIÉ |
-| « to stay on Opus 5.5, set `ANTHROPIC_DEFAULT_OPUS_MODEL` » | **VÉRIFIÉ** : avec `claude-opus-5-5`, la requête part en `claude-opus-5-5`, avec ou sans `--model opus` |
-| « Changed effort to start at medium on Opus 5.6 and Sonnet 5.6 » | **VÉRIFIÉ** (cas sans réglage) : `output_config` = `{"effort": "medium"}` dans les deux versions. Le report d'un effort enregistré pour 5.5 n'a pas été testé (NON VÉRIFIÉ) |
-| « Fixed `claude -p --json-schema` … reporting success when the content filter stopped the reply (regression in 2.1.353) » | **NON VÉRIFIÉ** (non reproduit) : avec `stop_reason: "refusal"`, les deux versions rendent `is_error: true`, `terminal_reason: "api_error"` et `cli_exit=1`, après 2 requêtes. Le filtre réel stoppe peut-être autrement que mon faux serveur |
-| « Fixed `grep` in the Bash tool hiding lines or keeping blank ones with filters such as `grep -vE '(^#|^\s*$)'` » | **VÉRIFIÉ** : en 2.1.353, l'outil renvoie `ligne-A\n\nligne-B\nligne-C` (une ligne vide gardée). En 2.1.354, il renvoie `ligne-A\nligne-B\nligne-C`, comme bash lancé directement |
+| « When a response stops at `max_tokens` … the middleware resumes the turn … You get all the output as one response » | **VÉRIFIÉ** : 3 requêtes, `content= ['Bonjour ', 'le ', 'monde']`, `stop_reason= end_turn`. Le contenu reste en **3 blocs texte séparés**, pas fusionnés |
+| La reprise renvoie le contenu en message `assistant` et le jeton dans `resumption` | **VÉRIFIÉ** : 2e requête `resumption={"type": "enabled", "token": "T1"}`, `dernier_role=assistant`, contenu `Bonjour ` |
+| Le middleware ajoute la bêta `resumption-2026-10-08` et active `resumption` | **VÉRIFIÉ** : `beta=resumption-2026-10-08 resumption={"type": "enabled"}` dès la 1re requête |
+| « `usage` is the total of the turn » | **VÉRIFIÉ** : `usage.output_tokens= 15` (3 × 5), `iterations= 3` |
+| `max_resumes` borne les reprises ; un tour non repris « is returned as it is » | **VÉRIFIÉ** : avec `max_resumes=1` et des coupures sans fin, 2 requêtes, retour `stop_reason= max_tokens` avec 2 blocs |
+| « pass `resumption={"type": "disabled"}` » pour l'éteindre sur un appel | **VÉRIFIÉ** : 1 seule requête, `resumption={"type": "disabled"}`. L'en-tête bêta est quand même envoyé |
+| « It applies to … `client.beta.messages` » (pas au client non bêta) | **VÉRIFIÉ** : `client.messages.create` → 1 requête, `beta=None resumption=null` |
+| `should_resume` reçoit `message`, `resumes_taken`, `request_id` | **VÉRIFIÉ** : `[('max_tokens', {'max_tokens': 0}, 'req_0'), ('max_tokens', {'max_tokens': 1}, 'req_1')]`, et `False` arrête la reprise |
+| Fonctionne avec `stream()` | **VÉRIFIÉ** : `text_stream= ['Bonjour ', 'le ', 'monde']`, 3 requêtes `stream=True` |
+| « If a request that resumes the turn fails, the call raises its error » | **VÉRIFIÉ** : 500 à la reprise → 1 nouvel essai (`max_retries=1`), puis `InternalServerError`. Le `"Bonjour "` déjà reçu n'est pas rendu |
+| Resumption `unavailable` → le tour est rendu tel quel | **VÉRIFIÉ** : 1 requête, `stop_reason= max_tokens` |
+| « Required unless you pass `should_resume` » (`max_resumes`) | **VÉRIFIÉ** : `TypeError Expected at least one of max_resumes or should_resume` |
+| « `stop_details` is now a union, so check its type » | **VÉRIFIÉ** : `type(stop_details)= BetaMaxTokensStopDetails`, `resumption= BetaResumptionAvailable(token='T1', …)` |
+| Bloc coupé dans `incomplete_content` / `BetaIncompleteContentBlock`, `server_timeout_minutes`, threads, `pause_turn` | **NON VÉRIFIÉ** (non testé, voir Limites) |
+| A/B : absent en 2.24.0 | **VÉRIFIÉ** : `ImportError` sur `BetaAutoResumeMiddleware` ; `resumption=` → `TypeError … unexpected keyword argument 'resumption'` |
 
-**Commandes et sorties** (`logs/cc.log`, extraits verbatim). Ma première relance du cas `--json-schema` a échoué à cause d'un bug de **mon** faux serveur (`MOCKIN` vide → `ValueError` → `ECONNRESET`, `cli_exit=1` dans les deux versions). Je l'ai corrigé (`or 10`) puis relancé. L'échec est noté dans le journal et n'est pas compté comme un résultat.
+**Commandes et sorties** (`logs/py.log`, verbatim)
 
 ```
-$ scripts/case.sh 2.1.353 -p bonjour --output-format json
+$ v2.24.0/bin/pip show anthropic | head -2; v2.25.0/bin/pip show anthropic | head -2
 [exit=0]
-{"duration_api_ms":10,"stop_reason":"end_turn",…  (sortie coupée à 400 car. par la 1re version du script)
-cli_exit=0
+Name: anthropic
+Version: 2.24.0
+ERROR: Pipe to stdout was broken
+Name: anthropic
+Version: 2.25.0
+ERROR: Pipe to stdout was broken
+
+$ scripts/case.sh 2.25.0 two auto
+[exit=0]
+anthropic 2.25.0
+content= ['Bonjour ', 'le ', 'monde'] stop_reason= end_turn stop_details.type= None usage.output_tokens= 15 iterations= 3
+py_exit=0
 --- requetes faux serveur:
-POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T2"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}, {"type": "text", "text": "le "}] stream=False
 
-$ scripts/case.sh 2.1.354 -p bonjour --output-format json
+$ scripts/case.sh 2.24.0 two auto
 [exit=0]
-…
-cli_exit=0
+anthropic 2.24.0
+ImportError: cannot import name 'BetaAutoResumeMiddleware' from 'anthropic' (/tmp/veille-work-2026-12-23/py/v2.24.0/lib/python3.13/site-packages/anthropic/__init__.py)
+content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
+py_exit=0
 --- requetes faux serveur:
-POST n=1 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
+POST /v1/messages beta=None resumption=null dernier_role=user dernier_contenu="dis bonjour" stream=False
 
-$ scripts/case.sh 2.1.354 -p bonjour --output-format json --model sonnet
+$ scripts/case.sh 2.25.0 loop max1
 [exit=0]
-{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "modelUsage": ["claude-sonnet-5-6"]}
-cli_exit=0
+anthropic 2.25.0
+content= ['Bonjour ', 'le '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 10 iterations= 2
+py_exit=0
 --- requetes faux serveur:
-POST n=1 model=claude-sonnet-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
 
-$ XENV='ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5' scripts/case.sh 2.1.354 -p bonjour --output-format json --model opus
+$ scripts/case.sh 2.25.0 two off
 [exit=0]
-{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "modelUsage": ["claude-opus-5-5"]}
-cli_exit=0
+anthropic 2.25.0
+content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
+py_exit=0
 --- requetes faux serveur:
-POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
-```
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "disabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
 
-En 2.1.353, `--model sonnet` donne `claude-sonnet-5-5` et `--model opus` donne `claude-opus-5-5`. Sans `--model`, avec la variable, 2.1.354 donne `claude-opus-5-5` (`logs/cc.log`).
-
-```
-$ MOCKIN=1000000 MOCKOUT=1000000 scripts/case.sh 2.1.353 -p bonjour --output-format json --model opus 2>&1 | grep -E 'total_cost|model='
+$ scripts/case.sh 2.25.0 two nonbeta
 [exit=0]
-{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 24, "modelUsage": ["claude-opus-5-5"]}
-POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
-
-$ MOCKIN=1000000 MOCKOUT=1000000 scripts/case.sh 2.1.354 -p bonjour --output-format json --model opus 2>&1 | grep -E 'total_cost|model='
-[exit=0]
-{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 24, "modelUsage": ["claude-opus-5-6"]}
-POST n=1 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
-
-$ MOCKIN=1000000 MOCKOUT=1000000 scripts/case.sh 2.1.354 -p bonjour --output-format json --model sonnet 2>&1 | grep -E 'total_cost|model='
-[exit=0]
-{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 12, "modelUsage": ["claude-sonnet-5-6"]}
-POST n=1 model=claude-sonnet-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
-```
-
-En 2.1.353, `--model sonnet` donne `total_cost_usd: 12` (`logs/cc.log`).
-
-```
-$ MOCKMODE=refusal scripts/case.sh 2.1.353 -p bonjour --output-format json --json-schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}'
-[exit=0]
-{"type": "result", "subtype": "success", "is_error": true, "stop_reason": "refusal", "terminal_reason": "api_error", "result": "API Error: Opus 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations. Claude Code can't respond to this message with Opus 5.5.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nMessage ID: msg_m2", "total_cost_usd": 0.0002, "modelUsage": ["claude-opus-5-5"]}
-cli_exit=1
+anthropic 2.25.0
+content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
+py_exit=0
 --- requetes faux serveur:
-POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
-POST n=2 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
+POST /v1/messages beta=None resumption=null dernier_role=user dernier_contenu="dis bonjour" stream=False
 
-$ MOCKMODE=refusal scripts/case.sh 2.1.354 -p bonjour --output-format json --json-schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}'
+$ scripts/case.sh 2.25.0 loop should
 [exit=0]
-{"type": "result", "subtype": "success", "is_error": true, "stop_reason": "refusal", "terminal_reason": "api_error", "result": "API Error: Opus 5.6's safeguards flagged this message (…même texte…) Message ID: msg_m2", "total_cost_usd": 0.0002, "modelUsage": ["claude-opus-5-6"]}
-cli_exit=1
+anthropic 2.25.0
+content= ['Bonjour ', 'le '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 10 iterations= 2
+should_resume vu: [('max_tokens', {'max_tokens': 0}, 'req_0'), ('max_tokens', {'max_tokens': 1}, 'req_1')]
+py_exit=0
 --- requetes faux serveur:
-POST n=1 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
-POST n=2 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=13 StructuredOutput=True tool_results=0 dernier_tool_result=''
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
 
-$ MOCKMODE=so scripts/case.sh 2.1.354 -p bonjour --output-format json --json-schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}'
+$ scripts/case.sh 2.25.0 two stream
 [exit=0]
-{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "tool_use", "terminal_reason": "completed", "result": "{\"ok\":true}", "structured_output": {"ok": true}, "total_cost_usd": 0.0001, "modelUsage": ["claude-opus-5-6"]}
-cli_exit=0
-```
-
-Le cas `so` donne la même sortie en 2.1.353, avec `claude-opus-5-5`. À noter dans les deux versions : un refus donne `subtype: "success"` avec `is_error: true`. Un script qui ne lit que `subtype` le prend pour un succès.
-
-```
-$ MOCKMODE=bash MOCKCMD="grep -vE '(^#|^\s*$)' f.txt" scripts/case.sh 2.1.353 -p bonjour --output-format json --allowedTools Bash
-[exit=0]
-{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "terminal_reason": "completed", "result": "FIN-DU-MOCK", "total_cost_usd": 0.0002, "modelUsage": ["claude-opus-5-5"]}
-cli_exit=0
+anthropic 2.25.0
+text_stream= ['Bonjour ', 'le ', 'monde']
+content= ['Bonjour ', 'le ', 'monde'] stop_reason= end_turn stop_details.type= None usage.output_tokens= 15 iterations= 3
+py_exit=0
 --- requetes faux serveur:
-POST n=1 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=0 dernier_tool_result=''
-POST n=2 model=claude-opus-5-5 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=1 dernier_tool_result='ligne-A\n\nligne-B\nligne-C'
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=True
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=True
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T2"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}, {"type": "text", "text": "le "}] stream=True
 
-$ MOCKMODE=bash MOCKCMD="grep -vE '(^#|^\s*$)' f.txt" scripts/case.sh 2.1.354 -p bonjour --output-format json --allowedTools Bash
+$ scripts/case.sh 2.25.0 fail fail
 [exit=0]
-…
-POST n=2 model=claude-opus-5-6 effort={"effort": "medium"} nb_outils=12 StructuredOutput=False tool_results=1 dernier_tool_result='ligne-A\nligne-B\nligne-C'
+anthropic 2.25.0
+EXC InternalServerError 500 boom (path: /v1/messages, type: api_error)
+py_exit=0
+--- requetes faux serveur:
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
 
-$ grep -vE '(^#|^\s*$)' f-ref.txt
+$ scripts/case.sh 2.25.0 nores auto
 [exit=0]
-ligne-A
-ligne-B
-ligne-C
+anthropic 2.25.0
+content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
+py_exit=0
+--- requetes faux serveur:
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
+
+$ scripts/case.sh 2.25.0 two noargs
+[exit=0]
+anthropic 2.25.0
+EXC TypeError Expected at least one of `max_resumes` or `should_resume`
+py_exit=0
+--- requetes faux serveur:
+
+$ scripts/case.sh 2.25.0 two brut
+[exit=0]
+anthropic 2.25.0
+content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
+type(stop_details)= BetaMaxTokensStopDetails resumption= BetaResumptionAvailable(token='T1', type='available')
+py_exit=0
+--- requetes faux serveur:
+POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
+
+$ scripts/case.sh 2.24.0 two brut
+[exit=0]
+anthropic 2.24.0
+ImportError: cannot import name 'BetaAutoResumeMiddleware' from 'anthropic' (/tmp/veille-work-2026-12-23/py/v2.24.0/lib/python3.13/site-packages/anthropic/__init__.py)
+Traceback (most recent call last):
+  File "/tmp/veille-work-2026-12-23/py/scripts/client.py", line 18, in <module>
+    m = client().beta.messages.create(**P, resumption={"type": "enabled"}, betas=["resumption-2026-10-08"]); show(m)
+  File "/tmp/veille-work-2026-12-23/py/v2.24.0/lib/python3.13/site-packages/anthropic/_utils/_utils.py", line 294, in wrapper
+    return func(*args, **kwargs)
+TypeError: Messages.create() got an unexpected keyword argument 'resumption'
+py_exit=1
+--- requetes faux serveur:
 ```
 
-**Verdict : PASS.** Bascule vers 5.6, retour à 5.5 par variable et correctif `grep` sont conformes, avec A/B. Le correctif `--json-schema` + filtre n'a pas été reproduit et n'est pas compté.
+(Le `[exit=0]` du dernier cas vient de `case.sh`, qui se termine par `cat`. Le code du client est `py_exit=1`.)
+
+**Verdict : PASS.** Les 14 affirmations testées (A/B comprise) sont toutes VÉRIFIÉES, mais avec deux pièges à connaître : la sortie déjà reçue est perdue si la reprise échoue, et le texte arrive en plusieurs blocs.
 
 ---
 
-### 2. anthropic SDK Python 2.24.0 (A/B 2.23.0) : `schema_enforcement_failed`, modèles 5.6, `display: "titles"`
+### 2. fastmcp 4.2.11 (A/B 4.2.10) : cache après désactivation, modèle à joker répété
 
-- **Sujets** : 3 et 5. **Ce que ça change pour moi** : un harnais qui utilise `messages.parse()` doit tester `stop_reason == "schema_enforcement_failed"` lui-même. Le SDK rend `parsed_output` quand le JSON passe, et lève une `ValidationError` générique quand il ne passe pas. **Effort** : ~15 min, une garde par appel structuré.
-- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md (2.24.0, « add claude-opus-5-6, claude-sonnet-5-6, the schema_enforcement_failed stop reason, and thinking titles (beta) »). Date PyPI : **2026-12-21T19:32:26Z** (2.23.0 : 2026-12-18T18:43:58Z).
-- **Prérequis** : `python3 -m venv v2.24.0 && v2.24.0/bin/pip install anthropic==2.24.0`, et pareil pour 2.23.0. Le faux serveur `scripts/mock.py` (JSON, port 18991) rend au 1er appel `MOCKRESP` (`tool` = `tool_use add(2,3)`, `goodjson` = `{"ok": true}`, `badjson` = `{"ok": "pas-un-bool"`) avec `stop_reason = MOCKSTOP` (par défaut `schema_enforcement_failed`), puis `FIN` en `end_turn`. `scripts/t.py` est lancé sous `env -i` avec `python -I`.
+- **Sujets** : 3 et 4. **Ce que ça change pour moi** : avec 4.2.11, désactiver un outil sensible coupe tout de suite ses appels, même s'ils sont déjà en cache. Mais la liste des outils reste périmée jusqu'à 5 min (TTL par défaut). Un modèle de ressource à joker répété ne peut plus servir à bloquer le serveur. **Effort** : 5 min (mise à jour). Si je masque des outils à chaud, il faut aussi régler `list_tools_settings`.
+- **Source** : https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.11. Changelog : https://raw.githubusercontent.com/PrefectHQ/fastmcp/main/docs/changelog.mdx (`<Update label="v4.2.11" description="2026-12-22">`). PyPI : 4.2.11 publié le **2026-12-22T05:11:42Z**, 4.2.10 le 2026-12-16.
+- **Montage** : `scripts/cache.py` crée un serveur en mémoire avec `ResponseCachingMiddleware()`, un outil `secret` qui compte ses exécutions et une ressource `data://r`. Le script appelle l'outil 2 fois, lit la ressource, fait `mcp.disable(names={"secret","data://r"})`, puis rappelle les deux. `scripts/template.py N…` chronomètre `match_uri_template` sur `x://s/s/…/s/!` (N segments, pas de correspondance attendue). `scripts/template_ok.py` vérifie qu'une URI légitime `x://A/q/A` correspond toujours.
 
-| Affirmation (changelog, docstring de `types/message.py`) | Étiquette |
+| Affirmation (changelog v4.2.11) | Étiquette |
 |---|---|
-| `schema_enforcement_failed` et `claude-opus-5-6` ajoutés aux types | **VÉRIFIÉ** : `True/True` en 2.24.0, `False/False` en 2.23.0 (`typing.get_args`) |
-| « Discard the response, and don't run its tool calls » (tool runner, mapping `"schema_enforcement_failed": "stop"`) | **VÉRIFIÉ** : 1 tour, outil non exécuté (`[]`) en 2.24.0. **Même résultat en 2.23.0** (valeur inconnue → `stop`, code commenté « forward-compatible »). Témoin `tool_use` : outil exécuté `[(2, 3)]`, 2 tours |
-| Le SDK écarte la réponse (« Discard the response ») | **CONTREDIT** pour `messages.parse()`, qui n'écarte rien : avec un JSON valide, `parsed_output: ok=True` est rendu alors que `stop_reason: schema_enforcement_failed`. Avec un JSON invalide, c'est une `ValidationError` pydantic, la même qu'en `end_turn`. Identique en 2.23.0. La docstring s'adresse sans doute à l'appelant, mais aucune garde n'est fournie |
-| `thinking.display: "titles"` (bêta) | **VÉRIFIÉ** (transmission seulement) : `{"type": "adaptive", "display": "titles"}` arrive tel quel au serveur. **2.23.0 l'envoie aussi**, c'est donc un ajout de type seulement. Le format des titres renvoyés : NON VÉRIFIÉ (pas d'API réelle) |
+| « `ResponseCachingMiddleware` looks a component up again before serving its cached result, so disabling or hiding it takes effect immediately » (appels et lectures) | **VÉRIFIÉ** : en 4.2.10, l'appel et la lecture après `disable` sont **SERVIS** depuis le cache (`valeur-1`, `contenu-r`). En 4.2.11 : `ToolError Unknown tool: 'secret'` et `MCPError Resource not found` |
+| … « takes effect immediately » (étendu à la liste) | **CONTREDIT** pour `tools/list` : `liste après disable: ['secret']` dans les deux versions (liste en cache) |
+| « A template that uses one wildcard name twice, like `x://{a*}/{b*}/{a*}`, no longer matches URIs longer than a few hundred characters » (lu comme : le temps de calcul explosif est corrigé) | **VÉRIFIÉ** : 6 405 car. → 2,704 s et 12 805 car. → 21,232 s en 4.2.10 (croissance ×8 quand la taille double). En 4.2.11 : 0,017 s, 0,014 s, et 0,041 s pour 60 005 car. |
+| Lecture littérale : ce modèle ne correspond plus aux longues URIs | **NON VÉRIFIÉ** (pas observé) : `x://A/q/A` avec un segment de 1 000 car. correspond encore en 4.2.11, comme en 4.2.10 |
+| OAuth 413 au-delà de 4 MiB, refus de `.`/`..` par le proxy, tâches en arrière-plan, jetons sans `sub` | **NON VÉRIFIÉ** (non testé) |
 
-**Commandes et sorties** (`logs/py.log`, extraits verbatim)
+**Commandes et sorties** (`logs/fm.log`, verbatim)
 
 ```
-$ scripts/case.sh 2.23.0 types
+$ timeout 120 v4.2.10/bin/python -I scripts/cache.py 2>&1 | grep -v '^\s*$' | tail -12
 [exit=0]
-anthropic 2.23.0 cas types
-schema_enforcement_failed dans StopReason: False
-claude-opus-5-6 dans Model: False
+fastmcp 4.2.10
+appel 1: valeur-1 exécutions: 1
+appel 2 (cache): valeur-1 exécutions: 1
+lecture 1: contenu-r
+liste après disable: ['secret']
+appel 3 après disable : SERVI -> valeur-1 exécutions: 1
+lecture 2 après disable : SERVI -> contenu-r exécutions: 1
+
+$ timeout 120 v4.2.11/bin/python -I scripts/cache.py 2>&1 | grep -v '^\s*$' | tail -12
+[exit=0]
+fastmcp 4.2.11
+appel 1: valeur-1 exécutions: 1
+appel 2 (cache): valeur-1 exécutions: 1
+lecture 1: contenu-r
+liste après disable: ['secret']
+appel 3 après disable : REFUSÉ -> ToolError Unknown tool: 'secret'
+lecture 2 après disable : REFUSÉ -> MCPError Resource not found: 'data://r'
+
+$ timeout 300 v4.2.10/bin/python -I scripts/template.py 100 400 800 1600; echo py_exit=$?
+[exit=0]
+fastmcp 4.2.10
+court qui correspond: {'a': 'p', 'b': 'q'}
+longueur=205 résultat=None durée=0.000s
+longueur=805 résultat=None durée=0.007s
+longueur=1605 résultat=None durée=0.048s
+longueur=3205 résultat=None durée=0.357s
 py_exit=0
 
-$ scripts/case.sh 2.24.0 types
+$ timeout 300 v4.2.11/bin/python -I scripts/template.py 100 400 800 1600; echo py_exit=$?
 [exit=0]
-anthropic 2.24.0 cas types
-schema_enforcement_failed dans StopReason: True
-claude-opus-5-6 dans Model: True
+fastmcp 4.2.11
+court qui correspond: {'a': 'p', 'b': 'q'}
+longueur=205 résultat=None durée=0.009s
+longueur=805 résultat=None durée=0.018s
+longueur=1605 résultat=None durée=0.019s
+longueur=3205 résultat=None durée=0.020s
 py_exit=0
 
-$ scripts/case.sh 2.24.0 runner
+$ timeout 200 v4.2.10/bin/python -I scripts/template.py 3200 6400; echo py_exit=$?
 [exit=0]
-anthropic 2.24.0 cas runner
-tours: 1 stop_reasons: ['schema_enforcement_failed'] outil exécuté: []
-py_exit=0
---- requetes:
-POST n=1 model=claude-opus-5-6 thinking=null output_config=null anthropic-beta=message-threads-2026-08-12
-
-$ scripts/case.sh 2.23.0 runner
-[exit=0]
-anthropic 2.23.0 cas runner
-tours: 1 stop_reasons: ['schema_enforcement_failed'] outil exécuté: []
+fastmcp 4.2.10
+court qui correspond: {'a': 'p', 'b': 'q'}
+longueur=6405 résultat=None durée=2.704s
+longueur=12805 résultat=None durée=21.232s
 py_exit=0
 
-$ MOCKSTOP=tool_use scripts/case.sh 2.24.0 runner
+$ timeout 200 v4.2.11/bin/python -I scripts/template.py 3200 6400 30000; echo py_exit=$?
 [exit=0]
-anthropic 2.24.0 cas runner
-tours: 2 stop_reasons: ['tool_use', 'end_turn'] outil exécuté: [(2, 3)]
+fastmcp 4.2.11
+court qui correspond: {'a': 'p', 'b': 'q'}
+longueur=6405 résultat=None durée=0.017s
+longueur=12805 résultat=None durée=0.014s
+longueur=60005 résultat=None durée=0.041s
 py_exit=0
 
-$ MOCKRESP=goodjson scripts/case.sh 2.24.0 parse
+$ v4.2.10/bin/python -I scripts/template_ok.py 10 256 257 1000
 [exit=0]
-anthropic 2.24.0 cas parse
-stop_reason: schema_enforcement_failed parsed_output: ok=True
-py_exit=0
-POST n=1 model=claude-opus-5-6 thinking=null output_config={"format": {"schema": {"type": "object", "title": "O", "properties": {"ok": {"type": "boolean", "title": "Ok"}}, "additi anthropic-beta=None
+fastmcp 4.2.10
+segment=10 car. -> correspond
+segment=256 car. -> correspond
+segment=257 car. -> correspond
+segment=1000 car. -> correspond
 
-$ MOCKRESP=badjson scripts/case.sh 2.24.0 parse
+$ v4.2.11/bin/python -I scripts/template_ok.py 10 256 257 1000
 [exit=0]
-anthropic 2.24.0 cas parse
-EXCEPTION ValidationError 1 validation error for O
-  Invalid JSON: EOF while parsing an object at line 1 column 20 [type=json_invalid, input_value='{"ok": "pas-un-bool"', input_type=str]
-    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid
-py_exit=0
-
-$ MOCKRESP=goodjson MOCKSTOP=end_turn scripts/case.sh 2.23.0 titles
-[exit=0]
-anthropic 2.23.0 cas titles
-stop_reason: end_turn
-py_exit=0
-POST n=1 model=claude-opus-5-6 thinking={"type": "adaptive", "display": "titles"} output_config=null anthropic-beta=None
+fastmcp 4.2.11
+segment=10 car. -> correspond
+segment=256 car. -> correspond
+segment=257 car. -> correspond
+segment=1000 car. -> correspond
 ```
 
-En 2.23.0, `parse` donne les mêmes sorties (`goodjson` → `parsed_output: ok=True`, `badjson` → même `ValidationError`), et le témoin `MOCKSTOP=tool_use` du runner aussi (`logs/py.log`). `py_exit=0` sur une exception : elle est attrapée et affichée par `t.py`.
+Ma 1re série de mesures (N = 10 à 22, moins de 50 car.) ne montrait aucun écart, 0,000 s dans les deux versions : les URIs étaient trop courtes. J'ai allongé les URIs pour les séries ci-dessus. La 1re série est dans `logs/fm.log`.
 
-**Verdict : PASS.** Les ajouts annoncés sont présents et le runner n'exécute pas l'outil. Le changement réel par rapport à 2.23.0 se limite aux types. Point d'attention : `parse()` ne bloque pas une réponse `schema_enforcement_failed`.
+**Verdict : PASS.** Les deux correctifs testés sont VÉRIFIÉS avec un écart A/B net. Une limite est CONTREDITE : la liste d'outils en cache n'est pas rafraîchie.
 
 ---
 
-### 3. openai-agents 0.29.0 (A/B 0.28.0) : `apply_diff`, fins de ligne mixtes et ancres ambiguës
+### 3. mcp SDK Python 2.4.1 (A/B 2.4.0) : JSON trop imbriqué en Streamable HTTP 2026-07-28, logs bornés
 
-- **Sujet** : 3 (harnais d'agents de code). **Ce que ça change pour moi** : l'outil d'édition V4A ne réécrit plus tout un fichier CRLF/LF mixte en CRLF, donc moins de diffs parasites. En revanche, un patch ambigu modifie encore la 1re occurrence sans rien dire dans les cas que j'ai essayés. **Effort** : 10 min pour mettre à jour ; garder une revue de diff si j'utilise `apply_patch`.
-- **Source** : https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md (0.29.0 : « apply-diff: preserve mixed line endings in file updates (#6889) », « apply-diff: reject ambiguous matches across repeated anchors (#6861) »). Date PyPI : **2026-12-21T21:17:40Z** (0.28.0 : 2026-12-18T17:10:22Z).
-- **Prérequis** : `python3 -m venv v0.29.0 && v0.29.0/bin/pip install openai-agents==0.29.0`, et pareil pour 0.28.0. `scripts/t_diff.py <cas>` appelle `agents.apply_diff.apply_diff(entrée, diff)` et affiche `repr` de l'entrée et de la sortie. Pas de réseau.
+- **Sujet** : 3. **Ce que ça change pour moi** : un serveur MCP officiel en 2.4.1 refuse les requêtes dont les arguments sont imbriqués sur plus de 197 niveaux. Un outil qui reçoit des arbres JSON très profonds casserait, mais un usage normal n'est pas concerné. Les logs géants ne bloquent plus la boucle d'événements. **Effort** : 5 min (mise à jour), rien à changer côté client.
+- **Source** : https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.4.1 (#4170, #4173, #4166). PyPI : 2.4.1 publié le **2026-12-23T00:59:11Z**. La page de release affiche « 21 Dec 13:12 », ce qui doit être la date de création du tag ou du brouillon ; la date de publication retenue est celle de PyPI. 2.4.0 : PyPI 2026-12-18T23:43:52Z.
+- **Montage** : `scripts/server.py <port>` lance un `MCPServer` en Streamable HTTP (`json_response=True, stateless_http=True`) avec uvicorn sur le port 18995. L'outil `profondeur(x: list)` renvoie la profondeur reçue. `scripts/nested.py` envoie un `tools/call` brut au format 2026-07-28 : en-têtes `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` et `params._meta` obligatoires. Je les ai découverts par les erreurs 400 du serveur (`scripts/probe.sh`, ci-dessous). `x` y est imbriqué N fois. `scripts/case.sh <version> <N…>` démarre le serveur de la version, envoie les requêtes puis l'arrête. `scripts/logtrunc.py` appelle `configure_logging("INFO")` puis émet un message de 10 000 `X` + `FIN`.
 
-| Affirmation | Étiquette |
+| Affirmation (release v2.4.1) | Étiquette |
 |---|---|
-| « preserve mixed line endings in file updates » | **VÉRIFIÉ** : entrée `l1\r\nl2\nl3\r\nl4\n`, ligne `l2` remplacée. 0.28.0 → `l1\r\nL2\r\nl3\r\nl4\r\n` (tout en CRLF). 0.29.0 → `l1\r\nL2\nl3\r\nl4\n` (fins d'origine gardées) |
-| « reject ambiguous matches across repeated anchors » / docstring « A repeated header with equally strong competing context matches can raise `ValueError` » | **NON VÉRIFIÉ** : 4 cas ambigus construits (`ambig`, `ambig2`, `ambig3`). Aucun ne lève d'erreur : les deux versions modifient la 1re occurrence. Le code (`_parse_update_diff`) ne lève que si une ancre a une correspondance concurrente « prior », que je n'ai pas su produire. Témoin `unique` (deux ancres empilées `class B:` + `def run():`) : bon bloc modifié dans les deux versions |
+| #4170 : les corps 2026-07-28 passent par `pydantic_core.from_json()`, et le JSON trop imbriqué est refusé avant la validation | **VÉRIFIÉ** : en 2.4.0, 2 000 et 5 000 niveaux sont acceptés (HTTP 200, l'outil reçoit la profondeur). En 2.4.1, la limite est entre 197 (200) et 198 (400 `-32700 Parse error`) |
+| #4170 : `recover_request_id()` marche encore sur les erreurs d'analyse | **VÉRIFIÉ** pour la profondeur : l'erreur porte `"id":200` en 2.4.1, alors que la 2.4.0 ne produisait pas d'erreur. Pour un JSON tronqué, `"id":null` dans les deux versions (id non récupérable) |
+| #4166 : `configure_logging()` tronque les messages à 4 096 caractères | **VÉRIFIÉ** : 10 000 `X` émis et `FIN` présent en 2.4.0 ; 4 096 `X` et `FIN` absent en 2.4.1 |
+| #4166 : surlignage des mots-clés désactivé dans `RichHandler` | **NON VÉRIFIÉ** (non testé) |
+| #4173 : listes multi-choix de `ElicitResult.content` bornées à 1 000 | **NON VÉRIFIÉ** (non testé : il faut un client qui répond à une élicitation) |
+| Le transport historique (avant 2026-07-28) utilisait déjà `from_json` | **NON VÉRIFIÉ** (non testé) |
 
-**Commandes et sorties** (`logs/oa.log`, verbatim)
+**Commandes et sorties** (`logs/mcp.log`, verbatim)
 
 ```
-$ v0.28.0/bin/python -I scripts/t_diff.py mixed
+$ scripts/probe.sh
 [exit=0]
-openai-agents 0.28.0 cas mixed
-entrée : 'l1\r\nl2\nl3\r\nl4\n'
-sortie : 'l1\r\nL2\r\nl3\r\nl4\r\n'
+1) sans _meta:
+{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"params._meta must be an object carrying the required 'io.modelcontextprotocol/protocolVersion' and 'io.modelcontextprotocol/clientCapabilities' envelope keys"}} HTTP=400
+2) avec _meta, sans Mcp-Method:
+{"jsonrpc":"2.0","id":7,"error":{"code":-32020,"message":"mcp-method header does not match the request body's method"}} HTTP=400
+3) complète:
+{"jsonrpc":"2.0","id":7,"result":{"content":[{"text":"profondeur re\u00e7ue=1","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"result":"profondeur re\u00e7ue=1"},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"t","version":""}}}} HTTP=200
+curl_exit=0
 
-$ v0.29.0/bin/python -I scripts/t_diff.py mixed
+$ scripts/case.sh 2.4.0 10 100 200 300 600 2000 malforme
 [exit=0]
-openai-agents 0.29.0 cas mixed
-entrée : 'l1\r\nl2\nl3\r\nl4\n'
-sortie : 'l1\r\nL2\nl3\r\nl4\n'
+Version: 2.4.0
+cas=10 HTTP=200 réponse={"jsonrpc":"2.0","id":10,"result":{"content":[{"text":"profondeur re\u00e7ue=10","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"r
+cas=100 HTTP=200 réponse={"jsonrpc":"2.0","id":100,"result":{"content":[{"text":"profondeur re\u00e7ue=100","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
+cas=200 HTTP=200 réponse={"jsonrpc":"2.0","id":200,"result":{"content":[{"text":"profondeur re\u00e7ue=200","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
+cas=300 HTTP=200 réponse={"jsonrpc":"2.0","id":300,"result":{"content":[{"text":"profondeur re\u00e7ue=300","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
+cas=600 HTTP=200 réponse={"jsonrpc":"2.0","id":600,"result":{"content":[{"text":"profondeur re\u00e7ue=600","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
+cas=2000 HTTP=200 réponse={"jsonrpc":"2.0","id":2000,"result":{"content":[{"text":"profondeur re\u00e7ue=2000","type":"text"}],"isError":false,"resultType":"complete","structuredContent"
+cas=malforme HTTP=400 réponse={"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
+client_exit=0
+--- stderr serveur (5 dernières lignes):
+StreamableHTTP session manager started
+StreamableHTTP session manager shutting down
 
-$ v0.29.0/bin/python -I scripts/t_diff.py ambig
+$ scripts/case.sh 2.4.1 10 100 200 300 600 2000 malforme
 [exit=0]
-openai-agents 0.29.0 cas ambig
-entrée : 'class A:\n    def run():\n        return 1\nclass B:\n    def run():\n        return 1\n'
-sortie : 'class A:\n    def run():\n        return 2\nclass B:\n    def run():\n        return 1\n'
+Version: 2.4.1
+cas=10 HTTP=200 réponse={"jsonrpc":"2.0","id":10,"result":{"content":[{"text":"profondeur re\u00e7ue=10","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"r
+cas=100 HTTP=200 réponse={"jsonrpc":"2.0","id":100,"result":{"content":[{"text":"profondeur re\u00e7ue=100","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
+cas=200 HTTP=400 réponse={"jsonrpc":"2.0","id":200,"error":{"code":-32700,"message":"Parse error"}}
+cas=300 HTTP=400 réponse={"jsonrpc":"2.0","id":300,"error":{"code":-32700,"message":"Parse error"}}
+cas=600 HTTP=400 réponse={"jsonrpc":"2.0","id":600,"error":{"code":-32700,"message":"Parse error"}}
+cas=2000 HTTP=400 réponse={"jsonrpc":"2.0","id":2000,"error":{"code":-32700,"message":"Parse error"}}
+cas=malforme HTTP=400 réponse={"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
+client_exit=0
+--- stderr serveur (5 dernières lignes):
+StreamableHTTP session manager started
+StreamableHTTP session manager shutting down
 
-$ v0.29.0/bin/python -I scripts/t_diff.py unique
+$ scripts/case.sh 2.4.1 190 194 195 196 197 198 | grep -o 'cas=[0-9]* HTTP=[0-9]*'
 [exit=0]
-openai-agents 0.29.0 cas unique
-entrée : 'class A:\n    def run():\n        return 1\nclass B:\n    def run():\n        return 1\n'
-sortie : 'class A:\n    def run():\n        return 1\nclass B:\n    def run():\n        return 2\n'
+cas=190 HTTP=200
+cas=194 HTTP=200
+cas=195 HTTP=200
+cas=196 HTTP=200
+cas=197 HTTP=200
+cas=198 HTTP=400
 
-$ v0.29.0/bin/python -I scripts/t_diff.py ambig2
+$ scripts/case.sh 2.4.0 5000 20000 | cut -c1-90
 [exit=0]
-openai-agents 0.29.0 cas ambig2
-entrée : 'x = 0\n# bloc\ny = 1\nz = 9\n# bloc\ny = 1\nz = 9\n'
-sortie : 'x = 0\n# bloc\ny = 2\nz = 9\n# bloc\ny = 1\nz = 9\n'
+Version: 2.4.0
+cas=5000 HTTP=200 réponse={"jsonrpc":"2.0","id":5000,"result":{"content":[{"text":"profon
+cas=20000 HTTP=400 réponse={"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error
+client_exit=0
+--- stderr serveur (5 dernières lignes):
+StreamableHTTP session manager started
+StreamableHTTP session manager shutting down
 
-$ v0.29.0/bin/python -I scripts/t_diff.py ambig3
+$ v2.4.0/bin/python -I scripts/logtrunc.py 2>&1 >/dev/null | tr -d ' \n' | python3 -c 'import sys;s=sys.stdin.read();print("X émis:",s.count("X"),"FIN présent:","FIN" in s)'
 [exit=0]
-openai-agents 0.29.0 cas ambig3
-entrée : 'class A:\n    def run():\n        return 1\n    def run():\n        return 1\n'
-sortie : 'class A:\n    def run():\n        return 2\n    def run():\n        return 1\n'
+X émis: 10000 FIN présent: True
+
+$ v2.4.1/bin/python -I scripts/logtrunc.py 2>&1 >/dev/null | tr -d ' \n' | python3 -c 'import sys;s=sys.stdin.read();print("X émis:",s.count("X"),"FIN présent:","FIN" in s)'
+[exit=0]
+X émis: 4096 FIN présent: False
 ```
 
-0.28.0 donne exactement les mêmes sorties pour `ambig`, `unique`, `ambig2` et `ambig3` (`logs/oa.log`). Le cas `ambig3` a été ajouté à `t_diff.py` après la 1re série. La copie dans `scripts-2026-12-22/oa/` est la version finale.
+J'ai d'abord fait ces sondes à la main, hors wrapper. Je les ai relancées ensuite dans `scripts/probe.sh` pour consigner leurs codes ; c'est la sortie ci-dessus. En 2.4.0, le cas `20000` est refusé (`Parse error`). Le code 2.4.0 intercepte `(ValueError, RecursionError)`, donc la cause est probablement une `RecursionError`, NON VÉRIFIÉ. En revanche, 5 000 niveaux passent jusqu'à l'outil.
 
-**Verdict : PASS.** Le correctif des fins de ligne est conforme (A/B). Le refus des ancres ambiguës n'a pas été déclenché, ce qui laisse NON VÉRIFIÉ, mais aucun comportement annoncé n'a été contredit.
+**Verdict : PASS.** Les 3 affirmations testées sont VÉRIFIÉES avec un écart A/B. La nouvelle limite (197 niveaux d'arguments) est un changement de comportement à connaître.
 
 ---
 
@@ -285,29 +372,27 @@ sortie : 'class A:\n    def run():\n        return 2\n    def run():\n        re
 
 | Élément | Version, date (source) | Pourquoi pas testé |
 |---|---|---|
-| Claude Agent SDK TypeScript | 0.3.354, npm 2026-12-21T18:19:03Z ; https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md | NON TESTÉ. Même lot que le CLI 2.1.354 (parité, sortie structurée + filtre, `outputFormat` avec agent à `tools`). À noter : `persistSession: false` efface maintenant l'`output_file` des tâches de fond à la sortie du processus. Ça touche mes harnais qui lisent ces fichiers après coup. |
-| claude-agent-sdk (Python) | 0.2.201, PyPI 2026-12-21T20:18:20Z ; https://github.com/anthropics/claude-agent-sdk-python/blob/main/CHANGELOG.md | NON TESTÉ. Le CHANGELOG de `main` s'arrête à 0.2.194, donc pas de notes officielles trouvées pour 0.2.201. Probablement la mise à jour du CLI embarqué (NON VÉRIFIÉ). |
-| langchain-anthropic | 1.9.2, PyPI 2026-12-21T06:51:15Z ; https://pypi.org/project/langchain-anthropic/1.9.2/ | NON TESTÉ, notes de version non lues (quota de 3 tests atteint). |
-| deepagents | 0.7.54, PyPI 2026-12-21T07:09:45Z ; https://pypi.org/project/deepagents/0.7.54/ | NON TESTÉ, notes de version non lues (quota de 3 tests atteint). |
-| fastmcp | 4.2.11a1, PyPI 2026-12-21T19:26:44Z ; https://pypi.org/project/fastmcp/4.2.11a1/ | NON TESTÉ : pré-version alpha. J'attends la version stable. |
+| Claude Code | 2.1.355 (npm 2026-12-22T05:44:20Z) et 2.1.356 (npm 2026-12-22T18:39:24Z) ; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md | NON TESTÉ : les deux notes disent seulement « Bug fixes and reliability improvements ». Aucune affirmation à tester. |
+| Claude Agent SDK TypeScript | 0.3.355 (npm 2026-12-22T05:45:37Z), 0.3.356 (npm 2026-12-22T18:41:53Z) ; https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md | NON TESTÉ : « Updated to parity with Claude Code » seulement. |
+| pydantic-ai (+ Harness 1.0) | 2.84.0, PyPI 2026-12-23T00:23:47Z ; https://github.com/pydantic/pydantic-ai/releases/tag/v2.84.0 | NON TESTÉ (quota de 3 atteint, montage trop long). **Ça touche une décision** : Harness 1.0 supprime les anciens chemins 0.x, et les résultats d'outils de fond arrivent maintenant dans l'ordre des appels. Des runs durables enregistrés avant cette version peuvent échouer à la relecture. Correctifs annoncés sur les règles de permission (#17504, #18961), et Opus/Sonnet 5.6 pris en charge. |
+| langgraph / langgraph-checkpoint | 1.3.6 (PyPI 2026-12-22T18:54:26Z) / 4.4.2 (PyPI 2026-12-22T18:39:46Z) ; https://github.com/langchain-ai/langgraph/releases | NON TESTÉ : option de texte de recherche pour `TranscriptChannel` (#10282), plus un correctif sur les messages perdus quand on change de canal (#10221). Impact faible pour moi. |
+| deepagents | 0.7.56, PyPI 2026-12-23T00:43:55Z ; https://pypi.org/project/deepagents/0.7.56/ | NON TESTÉ : la page PyPI ne décrit pas les changements, et je n'ai pas lu le CHANGELOG. |
 
 ## Limites
 
-- **Pas de GPU** : aucun test de performance. Le sujet 7 (inférence) n'a rien donné de testable cette semaine.
-- **Faux serveurs** : tous les tests de modèles passent par des serveurs locaux. Rien ne vérifie donc le comportement réel d'Opus 5.6 ou de Sonnet 5.6 (qualité, refus réels, titres de réflexion), ni le tarif réellement facturé. Le coût cité est celui que le CLI calcule.
-- **Claude Code** : seul le fournisseur « clé API 1re partie » a été testé. Abonnement, Enterprise (5.6 désactivés par défaut), Bedrock, Vertex, Foundry et passerelle : NON VÉRIFIÉ. Le correctif `--json-schema` + filtre n'a pas été reproduit, et le vrai signal du filtre de contenu est peut-être différent de `stop_reason: "refusal"`. `sandbox.filesystem.ask`, les transferts de fichiers vers les connecteurs et les correctifs de `-p` avec sous-agents de fond n'ont pas été testés (interactif ou trop long pour la fenêtre).
-- **openai-agents** : l'annulation coopérative (#6778) et l'exécuteur A2A n'ont pas été testés (API non trouvée dans le temps imparti, voir Contexte). Le refus des ancres ambiguës n'a pas pu être déclenché.
-- **Accès** : l'API GitHub `releases` est refusée pour les dépôts hors périmètre (HTTP 403). Les notes viennent des `CHANGELOG.md` bruts et les dates des registres npm et PyPI.
-- **Horloge** : les heures viennent de l'horloge de la machine, NON VÉRIFIÉE face à une source externe.
+- **Pas de GPU** : aucun test de performance. Le sujet 7 (inférence) n'a rien donné de testable cette semaine (vllm 0.35.0 date du 2026-12-08, hors fenêtre).
+- **Faux serveur** : la reprise anthropic n'a été testée que contre mon faux `/v1/messages`. Le format réel des jetons, leur taille, leur durée (24 h), les blocs incomplets (`BetaIncompleteContentBlock`), `server_timeout_minutes`, `pause_turn` et les threads : NON VÉRIFIÉ. Le test async n'a pas été fait.
+- **fastmcp** : seuls 2 des correctifs ont été testés. OAuth (413, rafraîchissement de jeton), proxy `.`/`..`, tâches en arrière-plan et jetons sans `sub` demandent un montage OAuth ou docket hors délai.
+- **mcp** : élicitation (#4173) et transport historique non testés. Les en-têtes requis par le transport 2026-07-28 ont été trouvés par essais successifs, pas dans une doc.
+- **Horloge** : les dates viennent des registres npm et PyPI et des pages officielles. L'heure de la machine n'a pas été vérifiée face à une source externe.
 
 ## Sources
 
-- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md : section 2.1.354, lue le 2026-12-22. Date npm `@anthropic-ai/claude-code` 2.1.354 : 2026-12-21T18:16:34Z.
-- https://www.npmjs.com/package/@anthropic-ai/claude-code : `npm view … time`, 2.1.353 publié le 2026-12-18T17:37:34Z.
-- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md : 2.24.0 (2026-12-21). https://pypi.org/project/anthropic/2.24.0/ : 2026-12-21T19:32:26Z.
-- https://github.com/openai/openai-agents-python/blob/main/CHANGELOG.md : 0.29.0 (2026-12-21). https://pypi.org/project/openai-agents/0.29.0/ : 2026-12-21T21:17:40Z.
-- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md : 0.3.354. npm : 2026-12-21T18:19:03Z.
-- https://pypi.org/project/claude-agent-sdk/0.2.201/ : 2026-12-21T20:18:20Z.
-- https://pypi.org/project/langchain-anthropic/1.9.2/ : 2026-12-21T06:51:15Z.
-- https://pypi.org/project/deepagents/0.7.54/ : 2026-12-21T07:09:45Z.
-- https://pypi.org/project/fastmcp/4.2.11a1/ : 2026-12-21T19:26:44Z.
+- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md : 2.25.0 (2026-12-22), lu le 2026-12-23. https://pypi.org/project/anthropic/2.25.0/ : 2026-12-22T18:33:59Z.
+- https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.11 et https://raw.githubusercontent.com/PrefectHQ/fastmcp/main/docs/changelog.mdx : v4.2.11 (2026-12-22). https://pypi.org/project/fastmcp/4.2.11/ : 2026-12-22T05:11:42Z.
+- https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.4.1 : lue le 2026-12-23. https://pypi.org/project/mcp/2.4.1/ : 2026-12-23T00:59:11Z.
+- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md : 2.1.355 / 2.1.356. npm `@anthropic-ai/claude-code` : 2026-12-22T05:44:20Z / 2026-12-22T18:39:24Z.
+- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md : 0.3.355 / 0.3.356 (npm 2026-12-22).
+- https://github.com/pydantic/pydantic-ai/releases/tag/v2.84.0 : release du 2026-12-22 (23:46). PyPI 2026-12-23T00:23:47Z.
+- https://github.com/langchain-ai/langgraph/releases : 1.3.6 et checkpoint 4.4.2 (2026-12-22).
+- https://pypi.org/project/deepagents/0.7.56/ : 2026-12-23T00:43:55Z.
