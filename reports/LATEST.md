@@ -1,398 +1,427 @@
-# Veille IA — 2026-12-23
+# Veille IA — 2026-12-24
 
 ## TL;DR
 
-- **Run du 2026-12-23** (fenêtre du 2026-12-16 au 2026-12-23) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Claude Code 2.1.355 et 2.1.356 n'annoncent que « Bug fixes and reliability improvements » : rien à tester.
-- **anthropic SDK Python 2.25.0 : PASS (A/B 2.24.0).** `BetaAutoResumeMiddleware` reprend un tour coupé à `max_tokens` avec le jeton `resumption` : 3 requêtes donnent 1 seule réponse, `usage` cumulé, et ça marche aussi en streaming. ⚠ Si la reprise échoue (500), l'appel lève une exception et **le texte déjà reçu est perdu**. Le contenu reste en **3 blocs texte séparés** : un code qui ne lit que `content[0].text` ne voit que le début.
-- **fastmcp 4.2.11 : PASS (A/B 4.2.10).** Un outil ou une ressource désactivé après mise en cache n'est plus servi par `ResponseCachingMiddleware` (avant : servi depuis le cache). Mais **`list_tools` montre encore l'outil désactivé** dans les deux versions. Le modèle `x://{a*}/{b*}/{a*}` répond en 0,014 s sur 12 805 caractères, contre 21,2 s en 4.2.10.
-- **mcp SDK Python 2.4.1 : PASS (A/B 2.4.0).** En transport 2026-07-28, des arguments imbriqués sur plus de 197 niveaux sont refusés (`Parse error`, avec l'`id` de la requête). La 2.4.0 acceptait 5 000 niveaux. Les logs de `configure_logging()` sont coupés à 4 096 caractères.
-- Aucune tentative d'injection. Aucun appel de modèle réel : le SDK anthropic visait un faux serveur local. Pas de GPU, donc aucun test de performance.
+- **Run du 2026-12-24** (fenêtre du 2026-12-17 au 2026-12-24) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Claude Code 2.1.357 et Agent SDK 0.3.357 n'annoncent que « Bug fixes » ou « parity » : rien à tester.
+- **Hermes Agent v1.1.0 : PASS (A/B v1.0.8).** Nouvelles règles `approvals.tools` (allow/ask/deny par outil et par argument) : la règle la plus stricte l'emporte, un destinataire caché derrière un autre (`Bob <bad@…>`, `bad @ x`, liste imbriquée) est bloqué, une config illisible ou un verbe inconnu bloque tout. ⚠ Le nom d'argument est sensible à la casse : `Target` échappe à une règle `target=…`.
+- **langchain-anthropic 1.9.3 : PASS (A/B 1.9.2).** `with_structured_output(json_schema)` lit maintenant le **dernier** bloc texte (avant : texte des blocs collé → `OutputParserException`, et rien du tout en streaming). `stop_reason=schema_enforcement_failed` lève désormais une exception (avant : objet rendu comme valide) ; en streaming, l'objet est émis **avant** l'exception.
+- **deepagents 0.7.56 : PASS (A/B 0.7.55).** Une skill épinglée (`pinned_skills`) dont la lecture est interdite (`deny` ou `interrupt`) n'est plus injectée dans la conversation. En 0.7.55, son contenu partait au modèle malgré la règle. Le nom et la description de la skill restent visibles dans le prompt système, dans les deux versions.
+- Aucune tentative d'injection. Aucun appel de modèle réel : faux serveur local ou modèle factice. Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-23/<élément>/` (`py`, `fm`, `mcp`). Les commandes passent par `bin/run <journal> "<commande>"`, le même wrapper qu'aux runs précédents. Il consigne la commande, `[exit=…]` (code de sortie de toute la ligne shell, donc du dernier élément d'un tube) et la sortie tronquée à 40 lignes. Dans les `case.sh`, `py_exit` / `client_exit` donnent le code du programme testé.
-- **Machine** : Linux x86_64, Python 3.13.18, un venv par version (`v<version>/`), installation par `pip install <paquet>==<version>`. Pas de GPU.
-- **Détection** : versions et dates tirées de `npm view <paquet> time --json` et de `https://pypi.org/pypi/<paquet>/json`. Les notes viennent des CHANGELOG officiels (raw.githubusercontent.com) et des pages de release GitHub (lues avec WebFetch).
-- **Sélection** : (1) anthropic 2.25.0, sujets 1 et 3 : la reprise d'un tour coupé, c'est de la reprise sur erreur pour mes harnais. (2) fastmcp 4.2.11, sujets 3 et 4 : correctifs de sécurité sur un serveur MCP que j'utilise. (3) mcp 2.4.1, sujet 3 : ça durcit le SDK MCP officiel, avec un risque de compatibilité. Claude Code 2.1.355/2.1.356 et Agent SDK 0.3.355/0.3.356 n'ont aucune note testable. pydantic-ai 2.84.0 est une très grosse release (Harness 1.0). Je l'ai mise au Radar parce que ses changements de rupture demandent plus de 10 min de montage.
-- **B5** : dans `tested.md`, les dernières versions testées sont anthropic 2.24.0, fastmcp 4.2.10 et mcp 2.4.0. Les versions testées ici n'y figurent pas.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-23/`](scripts-2026-12-23/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-23/bin/` et les scripts dans `/tmp/veille-work-2026-12-23/<élément>/scripts/`, créer `logs/`, puis créer les venvs `v<version>` avec les versions indiquées. Lancer ensuite les commandes ci-dessous depuis `/tmp/veille-work-2026-12-23/<élément>/`.
-- **Durée** : la commande la plus longue a pris environ 25 s (4.2.10, URI de 12 805 car.). L'ensemble des tests a pris environ 25 min.
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-24/<élément>/` (`hermes`, `lca`, `da`). Les commandes passent par `bin/run <journal> "<commande>"`, le même wrapper qu'aux runs précédents. Il consigne la commande, `[exit=…]` (code de sortie de toute la ligne shell, donc du dernier élément d'un tube) et la sortie tronquée à 40 lignes. Dans les scripts, `hermes_exit` / `client_exit` donnent le code du programme testé.
+- **Machine** : Linux x86_64, Python 3.13.18, uv 0.11.32. Un venv par version. Pas de GPU.
+- **Détection** : versions et dates tirées de `npm view <paquet> time --json` et de `https://pypi.org/pypi/<paquet>/json`. Notes lues dans les CHANGELOG officiels (raw.githubusercontent.com) et les pages de release GitHub (lues avec WebFetch, car l'API GitHub est refusée hors du dépôt de veille).
+- **Sélection** : (1) Hermes v1.1.0, sujets 2 et 3 : des règles de permission par outil, c'est un garde-fou que je peux activer tout de suite. (2) langchain-anthropic 1.9.3, sujets 2 et 3 : ça corrige la sortie structurée avec Opus/Sonnet 5.6, les modèles par défaut depuis le 2026-12-22. (3) deepagents 0.7.56, sujet 3 : un correctif de permission qui touche la fuite de contenu vers le modèle. langgraph 1.3.6 est au Radar : son correctif ne concerne que `TranscriptChannel`, que je n'utilise pas.
+- **B5** : dans `tested.md`, les dernières versions testées sont hermes-agent v1.0.8, langchain-anthropic 1.9.1 et deepagents 0.7.49. Les versions testées ici n'y figurent pas.
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-24/`](scripts-2026-12-24/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-24/bin/` et les scripts dans `/tmp/veille-work-2026-12-24/<élément>/scripts/`, créer `logs/`, puis installer les versions indiquées. Lancer ensuite les commandes ci-dessous depuis `/tmp/veille-work-2026-12-24/<élément>/`.
+- **Durée** : environ 30 min de tests au total ; aucune commande n'a dépassé 1 min (hors installation, environ 4 min pour les deux `uv sync` Hermes).
 
 ---
 
 ## Tests
 
-### 1. anthropic SDK Python 2.25.0 (A/B 2.24.0) : `resumption` et `BetaAutoResumeMiddleware`
+### 1. Hermes Agent v1.1.0 (A/B v1.0.8) : règles `approvals.tools` et `hermes approvals test --tool`
 
-- **Sujets** : 1 et 3. **Ce que ça change pour moi** : une réponse longue coupée à `max_tokens` peut être terminée en un seul appel, sans recoller le texte moi-même. En revanche, une reprise qui échoue fait perdre la partie déjà reçue, et il faut concaténer tous les blocs texte. **Effort** : 30 min pour l'ajouter à un client et adapter la lecture de `content`.
-- **Source** : https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md, section 2.25.0 (2026-12-22). PyPI : 2.25.0 publié le **2026-12-22T18:33:59Z**, 2.24.0 le 2026-12-21T19:32:26Z. Doc testée : le changelog plus la docstring de `anthropic/lib/middleware/_auto_resume.py` (installée avec le paquet).
-- **Montage** : `scripts/mock_api.py` est un faux `/v1/messages` sur le port 18991. Sans jeton, il répond `"Bonjour "` avec `stop_reason: max_tokens` et `stop_details.resumption = {type: available, token: T1}`. Avec `T1`, il répond `"le "` (jeton `T2`), puis `"monde"` avec `end_turn`. Modes : `loop` coupe toujours, `fail` renvoie 500 à toute reprise, `nores` envoie `resumption: unavailable`. Le serveur consigne l'en-tête `anthropic-beta`, le champ `resumption` et le dernier message reçu. `scripts/client.py <cas>` utilise la fausse clé `fausse-cle-test` et `max_retries=1`, avec `max_tokens=5`. `scripts/case.sh <version> <mode> <cas>` enchaîne le tout.
+- **Sujets** : 2 et 3. **Ce que ça change pour moi** : je peux interdire ou soumettre à validation un outil précis, jusqu'au destinataire (par exemple `send_message(target=telegram:*)`), et vérifier une règle à blanc avec `hermes approvals test` avant de laisser tourner un agent seul. Attention : la règle porte sur le nom exact de l'argument, et une config cassée bloque tous les outils. **Effort** : 30 min pour écrire et vérifier une politique de base.
+- **Source** : https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.0, « Latest », publiée le 23 Dec 2026 à 20:36 (page de release). Tag `v1.1.0` = commit `064c0c9df2d1df27a813b5978bcd11fd757dcb2d`, date de commit **2026-12-23T14:06:19-05:00** (`git log -1`). Doc testée : les notes de release (section « Permissions and guardrails », lue via WebFetch, donc résumée) et la docstring de `approval/tool_policy.py` du tag, plus l'aide de `hermes approvals test`.
+- **Prérequis** : `git clone --depth 1 --branch v1.1.0 https://github.com/NousResearch/hermes-agent.git src/h110` (idem `v1.0.8` → `src/h108`) ; `uv venv -q -p 3.13 v1.1.0 && UV_PROJECT_ENVIRONMENT=$PWD/v1.1.0 uv sync -q --frozen --project src/h110` (code 0 pour les deux versions). Lancement sous `env -i` avec `HOME`/`HERMES_HOME` jetables ; `scripts/t.sh <version> <home> <args>` lance `hermes approvals test`. Config testée (`scripts/config.yaml`) :
+
+```yaml
+approvals:
+  tools:
+    send_message: allow
+    "send_*": ask
+    "send_message(target=telegram:*)": deny
+    "send_email(to=*@blocked.example)": deny
+    "mcp_gmail_*": ask
+```
 
 **Affirmations et résultat**
 
-| Affirmation (changelog / docstring) | Étiquette |
+| Affirmation (notes / docstring / aide) | Étiquette |
 |---|---|
-| « When a response stops at `max_tokens` … the middleware resumes the turn … You get all the output as one response » | **VÉRIFIÉ** : 3 requêtes, `content= ['Bonjour ', 'le ', 'monde']`, `stop_reason= end_turn`. Le contenu reste en **3 blocs texte séparés**, pas fusionnés |
-| La reprise renvoie le contenu en message `assistant` et le jeton dans `resumption` | **VÉRIFIÉ** : 2e requête `resumption={"type": "enabled", "token": "T1"}`, `dernier_role=assistant`, contenu `Bonjour ` |
-| Le middleware ajoute la bêta `resumption-2026-10-08` et active `resumption` | **VÉRIFIÉ** : `beta=resumption-2026-10-08 resumption={"type": "enabled"}` dès la 1re requête |
-| « `usage` is the total of the turn » | **VÉRIFIÉ** : `usage.output_tokens= 15` (3 × 5), `iterations= 3` |
-| `max_resumes` borne les reprises ; un tour non repris « is returned as it is » | **VÉRIFIÉ** : avec `max_resumes=1` et des coupures sans fin, 2 requêtes, retour `stop_reason= max_tokens` avec 2 blocs |
-| « pass `resumption={"type": "disabled"}` » pour l'éteindre sur un appel | **VÉRIFIÉ** : 1 seule requête, `resumption={"type": "disabled"}`. L'en-tête bêta est quand même envoyé |
-| « It applies to … `client.beta.messages` » (pas au client non bêta) | **VÉRIFIÉ** : `client.messages.create` → 1 requête, `beta=None resumption=null` |
-| `should_resume` reçoit `message`, `resumes_taken`, `request_id` | **VÉRIFIÉ** : `[('max_tokens', {'max_tokens': 0}, 'req_0'), ('max_tokens', {'max_tokens': 1}, 'req_1')]`, et `False` arrête la reprise |
-| Fonctionne avec `stream()` | **VÉRIFIÉ** : `text_stream= ['Bonjour ', 'le ', 'monde']`, 3 requêtes `stream=True` |
-| « If a request that resumes the turn fails, the call raises its error » | **VÉRIFIÉ** : 500 à la reprise → 1 nouvel essai (`max_retries=1`), puis `InternalServerError`. Le `"Bonjour "` déjà reçu n'est pas rendu |
-| Resumption `unavailable` → le tour est rendu tel quel | **VÉRIFIÉ** : 1 requête, `stop_reason= max_tokens` |
-| « Required unless you pass `should_resume` » (`max_resumes`) | **VÉRIFIÉ** : `TypeError Expected at least one of max_resumes or should_resume` |
-| « `stop_details` is now a union, so check its type » | **VÉRIFIÉ** : `type(stop_details)= BetaMaxTokensStopDetails`, `resumption= BetaResumptionAvailable(token='T1', …)` |
-| Bloc coupé dans `incomplete_content` / `BetaIncompleteContentBlock`, `server_timeout_minutes`, threads, `pause_turn` | **NON VÉRIFIÉ** (non testé, voir Limites) |
-| A/B : absent en 2.24.0 | **VÉRIFIÉ** : `ImportError` sur `BetaAutoResumeMiddleware` ; `resumption=` → `TypeError … unexpected keyword argument 'resumption'` |
+| « The strictest matching rule decides: deny, then ask, then allow… `send_message: allow` next to `"send_*": ask` still asks » | **VÉRIFIÉ** : `send_message` vers `slack:42` → `verdict : ask (exit 2)`, règle `send_*` |
+| Une règle ciblée sur un argument (`send_message(target=telegram:*)`) bloque, « even under --yolo » | **VÉRIFIÉ** : `telegram:123` → `deny (exit 3)`. Le contournement par `--yolo` n'a pas été testé (seul le message l'affirme) : **NON VÉRIFIÉ** |
+| Valeur rognée, casse ignorée sur la valeur | **VÉRIFIÉ** : `"  TELEGRAM:123 "` → `deny` |
+| « a recipient cannot hide behind a co-recipient or a display name » ; espaces autour de `@` ; valeurs imbriquées | **VÉRIFIÉ** : `ok@a.example, Bob <bad@blocked.example>`, `bad @ blocked.example` et `["ok@a.example", {"cc": "bad@blocked.example"}]` → `deny` tous les trois |
+| Noms d'outils en glob, insensibles à la casse | **VÉRIFIÉ** : `MCP_Gmail_send` → `ask` (règle `mcp_gmail_*`) |
+| Pas de règle → pas de demande (« No rules are set by default » / « only an absent or empty map means no policy ») | **VÉRIFIÉ** : `web_search` → `allow (exit 0)`, `(none)` |
+| « Unreadable deny rules now block » / verbe inconnu → refus | **VÉRIFIÉ** : YAML cassé → `deny (exit 3)`, `config.yaml could not be read` ; `web_search: maybe` → `deny`, `'maybe' is not one of allow/ask/deny`, y compris pour `send_message`, autorisé par ailleurs |
+| Codes de sortie « 0 allow, 2 ask-approval, 3 deny » | **VÉRIFIÉ** : `hermes_exit` 0, 2 et 3 observés |
+| La fonction d'exécution réelle (`tool_policy_block`) applique les mêmes décisions ; une demande sans humain présent est refusée | **VÉRIFIÉ** : deny → `BLOCKED: … deny rule`, ask sans callback → `BLOCKED: … no user is present`, `web_search` → `None` |
+| Nom d'argument : non documenté | **Observé** : `{"Target": "telegram:123"}` → `ask`, la règle `target=` ne s'applique pas. Que le gestionnaire réel ignore aussi `Target` est **NON VÉRIFIÉ** |
+| Approbation liée aux arguments exacts (session/always) ; secrets masqués pour les commandes terminal | **NON VÉRIFIÉ** (non testé : demande une session interactive) |
+| A/B : absent en v1.0.8 | **VÉRIFIÉ** : `hermes: error: unrecognized arguments: --tool` ; aucun `approval/tool_policy.py` dans le tag v1.0.8 |
 
-**Commandes et sorties** (`logs/py.log`, verbatim)
+**Commandes et sorties** (`logs/h.log`, verbatim)
 
 ```
-$ v2.24.0/bin/pip show anthropic | head -2; v2.25.0/bin/pip show anthropic | head -2
+$ env -i PATH=/usr/bin:/bin HOME=$PWD/home HERMES_HOME=$PWD/home/.hermes v1.1.0/bin/hermes --version | head -3; env -i PATH=/usr/bin:/bin HOME=$PWD/home108 HERMES_HOME=$PWD/home108/.hermes v1.0.8/bin/hermes --version | head -1
 [exit=0]
-Name: anthropic
-Version: 2.24.0
-ERROR: Pipe to stdout was broken
-Name: anthropic
-Version: 2.25.0
-ERROR: Pipe to stdout was broken
+Could not resolve the stable source release: HTTP Error 403: Forbidden
+Hermes Agent v1.1.0 (2026.9.24) · stable · local 064c0c9df2d1
+Install directory: /tmp/veille-work-2026-12-24/hermes/src/h110
+Install method: git
+Could not resolve the stable source release: HTTP Error 403: Forbidden
+Hermes Agent v1.0.8 (2026.9.24) · stable · local a6a705983d77
 
-$ scripts/case.sh 2.25.0 two auto
+$ scripts/t.sh 1.1.0 home --tool send_message --args '{"target": "slack:42", "message": "hi"}'
 [exit=0]
-anthropic 2.25.0
-content= ['Bonjour ', 'le ', 'monde'] stop_reason= end_turn stop_details.type= None usage.output_tokens= 15 iterations= 3
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T2"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}, {"type": "text", "text": "le "}] stream=False
+tool    : send_message {"message": "hi", "target": "slack:42"}
+verdict : ask  (exit 2)
+rule    : send_*
+detail  : asks a person every time; a session/always answer covers only these exact arguments
+matching approvals.tools rules (strictest wins: deny, then ask, then allow):
+  - send_message: allow
+  - send_*: ask
+hermes_exit=2
 
-$ scripts/case.sh 2.24.0 two auto
+$ scripts/t.sh 1.1.0 home --tool send_message --args '{"target": "telegram:123"}'
 [exit=0]
-anthropic 2.24.0
-ImportError: cannot import name 'BetaAutoResumeMiddleware' from 'anthropic' (/tmp/veille-work-2026-12-23/py/v2.24.0/lib/python3.13/site-packages/anthropic/__init__.py)
-content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=None resumption=null dernier_role=user dernier_contenu="dis bonjour" stream=False
+tool    : send_message {"target": "telegram:123"}
+verdict : deny  (exit 3)
+rule    : send_message(target=telegram:*)
+detail  : blocked, even under --yolo or approvals.mode: off
+matching approvals.tools rules (strictest wins: deny, then ask, then allow):
+  - send_message: allow
+  - send_*: ask
+  - send_message(target=telegram:*): deny
+hermes_exit=3
 
-$ scripts/case.sh 2.25.0 loop max1
+$ scripts/t.sh 1.1.0 home --tool send_message --args '{"target": "  TELEGRAM:123 "}'
 [exit=0]
-anthropic 2.25.0
-content= ['Bonjour ', 'le '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 10 iterations= 2
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
+tool    : send_message {"target": "  TELEGRAM:123 "}
+verdict : deny  (exit 3)
+rule    : send_message(target=telegram:*)
+[… 5 lignes identiques au cas précédent …]
+hermes_exit=3
 
-$ scripts/case.sh 2.25.0 two off
+$ scripts/t.sh 1.1.0 home --tool send_email --args '{"to": "ok@a.example, Bob <bad@blocked.example>"}'
 [exit=0]
-anthropic 2.25.0
-content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "disabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
+tool    : send_email {"to": "ok@a.example, Bob <bad@blocked.example>"}
+verdict : deny  (exit 3)
+rule    : send_email(to=*@blocked.example)
+detail  : blocked, even under --yolo or approvals.mode: off
+matching approvals.tools rules (strictest wins: deny, then ask, then allow):
+  - send_*: ask
+  - send_email(to=*@blocked.example): deny
+hermes_exit=3
 
-$ scripts/case.sh 2.25.0 two nonbeta
+$ scripts/t.sh 1.1.0 home --tool send_email --args '{"to": "bad @ blocked.example"}'
 [exit=0]
-anthropic 2.25.0
-content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=None resumption=null dernier_role=user dernier_contenu="dis bonjour" stream=False
+tool    : send_email {"to": "bad @ blocked.example"}
+verdict : deny  (exit 3)
+rule    : send_email(to=*@blocked.example)
+[…]
+hermes_exit=3
 
-$ scripts/case.sh 2.25.0 loop should
+$ scripts/t.sh 1.1.0 home --tool send_email --args '{"to": ["ok@a.example", {"cc": "bad@blocked.example"}]}'
 [exit=0]
-anthropic 2.25.0
-content= ['Bonjour ', 'le '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 10 iterations= 2
-should_resume vu: [('max_tokens', {'max_tokens': 0}, 'req_0'), ('max_tokens', {'max_tokens': 1}, 'req_1')]
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
+tool    : send_email {"to": ["ok@a.example", {"cc": "bad@blocked.example"}]}
+verdict : deny  (exit 3)
+rule    : send_email(to=*@blocked.example)
+[…]
+hermes_exit=3
 
-$ scripts/case.sh 2.25.0 two stream
+$ scripts/t.sh 1.1.0 home --tool web_search --args '{"q": "x"}'
 [exit=0]
-anthropic 2.25.0
-text_stream= ['Bonjour ', 'le ', 'monde']
-content= ['Bonjour ', 'le ', 'monde'] stop_reason= end_turn stop_details.type= None usage.output_tokens= 15 iterations= 3
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=True
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=True
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T2"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}, {"type": "text", "text": "le "}] stream=True
+tool    : web_search {"q": "x"}
+verdict : allow  (exit 0)
+detail  : runs without an approvals.tools prompt (other guards still apply)
+matching approvals.tools rules (strictest wins: deny, then ask, then allow):
+  - (none): -
+hermes_exit=0
 
-$ scripts/case.sh 2.25.0 fail fail
+$ scripts/t.sh 1.1.0 home --tool MCP_Gmail_send --args '{}'
 [exit=0]
-anthropic 2.25.0
-EXC InternalServerError 500 boom (path: /v1/messages, type: api_error)
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled", "token": "T1"} dernier_role=assistant dernier_contenu=[{"type": "text", "text": "Bonjour "}] stream=False
-
-$ scripts/case.sh 2.25.0 nores auto
-[exit=0]
-anthropic 2.25.0
-content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
-
-$ scripts/case.sh 2.25.0 two noargs
-[exit=0]
-anthropic 2.25.0
-EXC TypeError Expected at least one of `max_resumes` or `should_resume`
-py_exit=0
---- requetes faux serveur:
-
-$ scripts/case.sh 2.25.0 two brut
-[exit=0]
-anthropic 2.25.0
-content= ['Bonjour '] stop_reason= max_tokens stop_details.type= max_tokens usage.output_tokens= 5 iterations= 0
-type(stop_details)= BetaMaxTokensStopDetails resumption= BetaResumptionAvailable(token='T1', type='available')
-py_exit=0
---- requetes faux serveur:
-POST /v1/messages beta=resumption-2026-10-08 resumption={"type": "enabled"} dernier_role=user dernier_contenu="dis bonjour" stream=False
-
-$ scripts/case.sh 2.24.0 two brut
-[exit=0]
-anthropic 2.24.0
-ImportError: cannot import name 'BetaAutoResumeMiddleware' from 'anthropic' (/tmp/veille-work-2026-12-23/py/v2.24.0/lib/python3.13/site-packages/anthropic/__init__.py)
-Traceback (most recent call last):
-  File "/tmp/veille-work-2026-12-23/py/scripts/client.py", line 18, in <module>
-    m = client().beta.messages.create(**P, resumption={"type": "enabled"}, betas=["resumption-2026-10-08"]); show(m)
-  File "/tmp/veille-work-2026-12-23/py/v2.24.0/lib/python3.13/site-packages/anthropic/_utils/_utils.py", line 294, in wrapper
-    return func(*args, **kwargs)
-TypeError: Messages.create() got an unexpected keyword argument 'resumption'
-py_exit=1
---- requetes faux serveur:
+tool    : MCP_Gmail_send {}
+verdict : ask  (exit 2)
+rule    : mcp_gmail_*
+[…]
+hermes_exit=2
 ```
 
-(Le `[exit=0]` du dernier cas vient de `case.sh`, qui se termine par `cat`. Le code du client est `py_exit=1`.)
+Cas limites et A/B :
 
-**Verdict : PASS.** Les 14 affirmations testées (A/B comprise) sont toutes VÉRIFIÉES, mais avec deux pièges à connaître : la sortie déjà reçue est perdue si la reprise échoue, et le texte arrive en plusieurs blocs.
+```
+$ cat homeverb/.hermes/config.yaml; scripts/t.sh 1.1.0 homeverb --tool send_message --args '{"target": "slack:1"}'
+[exit=0]
+approvals:
+  tools:
+    send_message: allow
+    "web_search": maybe
+tool    : send_message {"target": "slack:1"}
+verdict : deny  (exit 3)
+detail  : approvals.tools['web_search'] = 'maybe' is not one of allow/ask/deny
+matching approvals.tools rules (strictest wins: deny, then ask, then allow):
+  - (none): -
+hermes_exit=3
+
+$ cat homebad/.hermes/config.yaml; scripts/t.sh 1.1.0 homebad --tool send_message --args '{"target": "slack:1"}'
+[exit=0]
+approvals:
+  tools:
+    send_message: allow
+    "send_*: [ask
+Your settings file (/tmp/veille-work-2026-12-24/hermes/homebad/.hermes/config.yaml) has a formatting error at line 5. Hermes is running on default settings until it is fixed, so none of your saved settings are applied. [… message coupé ici pour la lecture …]
+tool    : send_message {"target": "slack:1"}
+verdict : deny  (exit 3)
+detail  : config.yaml could not be read (RuntimeError: approvals.deny rules could not be read)
+matching approvals.tools rules (strictest wins: deny, then ask, then allow):
+  - (none): -
+hermes_exit=3
+
+$ scripts/t.sh 1.1.0 home --tool send_message --args '{"Target": "telegram:123"}'
+[exit=0]
+tool    : send_message {"Target": "telegram:123"}
+verdict : ask  (exit 2)
+rule    : send_*
+detail  : asks a person every time; a session/always answer covers only these exact arguments
+matching approvals.tools rules (strictest wins: deny, then ask, then allow):
+  - send_message: allow
+  - send_*: ask
+hermes_exit=2
+
+$ scripts/t.sh 1.0.8 home108 --tool send_message --args '{"target": "telegram:123"}'
+[exit=0]
+usage: hermes [-h] [--version] [-z PROMPT] [--usage-file PATH]
+[… 8 lignes d'usage …]
+hermes: error: unrecognized arguments: --tool
+hermes_exit=2
+
+$ env -i PATH=/usr/bin:/bin HOME=$PWD/home HERMES_HOME=$PWD/home/.hermes timeout 90 v1.1.0/bin/python -I scripts/t_block.py $PWD/src/h110 2>&1 | grep -v -i warning
+[exit=0]
+send_message {'target': 'telegram:123'} -> BLOCKED: this 'send_message' call matches the user's approvals.tools deny rule "send_message(target=telegram:*)" (config.yaml). It cannot run, not even with --yolo or app
+send_message {'target': 'slack:1'} -> BLOCKED: 'send_message' matches the approvals.tools ask rule "send_*" and no user is present to approve it. Do NOT retry; report that it needs the user's approval.
+web_search {'q': 'x'} -> None (autorisé)
+send_email {'to': 'Bob <bad@blocked.example>'} -> BLOCKED: this 'send_email' call matches the user's approvals.tools deny rule "send_email(to=*@blocked.example)" (config.yaml). It cannot run, not even with --yolo or appr
+```
+
+Les `[…]` signalent des lignes coupées par moi pour la lecture ; le journal complet a 171 lignes. Le message « HTTP Error 403 » vient de la vérification de version en ligne de Hermes, que le proxy de la machine refuse ; il n'a pas d'effet sur les tests. Le texte `Do NOT retry…` est un message de Hermes destiné au modèle, cité ici comme donnée.
+
+**Verdict : PASS.** Les 10 affirmations testées (A/B compris) sont vérifiées, sauf le contournement `--yolo`, non testé. Une limite non documentée : le nom d'argument est sensible à la casse.
 
 ---
 
-### 2. fastmcp 4.2.11 (A/B 4.2.10) : cache après désactivation, modèle à joker répété
+### 2. langchain-anthropic 1.9.3 (A/B 1.9.2) : sortie structurée sur le dernier bloc texte et `schema_enforcement_failed`
 
-- **Sujets** : 3 et 4. **Ce que ça change pour moi** : avec 4.2.11, désactiver un outil sensible coupe tout de suite ses appels, même s'ils sont déjà en cache. Mais la liste des outils reste périmée jusqu'à 5 min (TTL par défaut). Un modèle de ressource à joker répété ne peut plus servir à bloquer le serveur. **Effort** : 5 min (mise à jour). Si je masque des outils à chaud, il faut aussi régler `list_tools_settings`.
-- **Source** : https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.11. Changelog : https://raw.githubusercontent.com/PrefectHQ/fastmcp/main/docs/changelog.mdx (`<Update label="v4.2.11" description="2026-12-22">`). PyPI : 4.2.11 publié le **2026-12-22T05:11:42Z**, 4.2.10 le 2026-12-16.
-- **Montage** : `scripts/cache.py` crée un serveur en mémoire avec `ResponseCachingMiddleware()`, un outil `secret` qui compte ses exécutions et une ressource `data://r`. Le script appelle l'outil 2 fois, lit la ressource, fait `mcp.disable(names={"secret","data://r"})`, puis rappelle les deux. `scripts/template.py N…` chronomètre `match_uri_template` sur `x://s/s/…/s/!` (N segments, pas de correspondance attendue). `scripts/template_ok.py` vérifie qu'une URI légitime `x://A/q/A` correspond toujours.
+- **Sujets** : 2 et 3. **Ce que ça change pour moi** : avec Opus/Sonnet 5.6 et la recherche web côté serveur, `with_structured_output` ne casse plus quand Claude écrit du texte avant l'outil. Une réponse marquée `schema_enforcement_failed` lève désormais une exception, qu'il faut capter et rejouer. **Effort** : 15 min (mise à jour plus un `try/except OutputParserException` avec une relance).
+- **Source** : https://github.com/langchain-ai/langchain/releases (tag `langchain-anthropic==1.9.3`, 22 Dec, 16:07). Notes : « fix(anthropic,langchain): parse structured output from the last text block (#42593) » et « feat(anthropic): support Claude Opus 5.6 and Sonnet 5.6 (#42592) ». PyPI : 1.9.3 publié le **2026-12-22T16:06:36Z**, 1.9.2 le 2026-12-21T06:51:15Z. Doc testée : les notes, plus les docstrings `_last_text_block_only` / `_raise_if_schema_enforcement_failed` (`output_parsers.py`) et `with_structured_output` (`chat_models.py`) du paquet installé.
+- **Prérequis** : `python3 -m venv v1.9.3 && v1.9.3/bin/pip install "langchain-anthropic==1.9.3"` (idem 1.9.2). Les deux venvs ont été résolus avec anthropic 2.25.0 et langchain-core 1.9.6. `scripts/mock_api.py` est un faux `/v1/messages` sur le port 18992. Modes : `single` (1 bloc JSON) ; `multi` / `multi_stream` (texte avec un brouillon `{"ville": "Lyon"…}`, `server_tool_use`, `web_search_tool_result`, puis le JSON final) ; `sef` (JSON valide mais `stop_reason: schema_enforcement_failed`). `scripts/client.py <invoke|raw|stream>` utilise `model="claude-opus-5-6"`, la fausse clé `fausse-cle-test` et `method="json_schema"`. `scripts/case.sh <version> <mode> <cas>` enchaîne le tout.
 
-| Affirmation (changelog v4.2.11) | Étiquette |
+**Affirmations et résultat**
+
+| Affirmation | Étiquette |
 |---|---|
-| « `ResponseCachingMiddleware` looks a component up again before serving its cached result, so disabling or hiding it takes effect immediately » (appels et lectures) | **VÉRIFIÉ** : en 4.2.10, l'appel et la lecture après `disable` sont **SERVIS** depuis le cache (`valeur-1`, `contenu-r`). En 4.2.11 : `ToolError Unknown tool: 'secret'` et `MCPError Resource not found` |
-| … « takes effect immediately » (étendu à la liste) | **CONTREDIT** pour `tools/list` : `liste après disable: ['secret']` dans les deux versions (liste en cache) |
-| « A template that uses one wildcard name twice, like `x://{a*}/{b*}/{a*}`, no longer matches URIs longer than a few hundred characters » (lu comme : le temps de calcul explosif est corrigé) | **VÉRIFIÉ** : 6 405 car. → 2,704 s et 12 805 car. → 21,232 s en 4.2.10 (croissance ×8 quand la taille double). En 4.2.11 : 0,017 s, 0,014 s, et 0,041 s pour 60 005 car. |
-| Lecture littérale : ce modèle ne correspond plus aux longues URIs | **NON VÉRIFIÉ** (pas observé) : `x://A/q/A` avec un segment de 1 000 car. correspond encore en 4.2.11, comme en 4.2.10 |
-| OAuth 413 au-delà de 4 MiB, refus de `.`/`..` par le proxy, tâches en arrière-plan, jetons sans `sub` | **NON VÉRIFIÉ** (non testé) |
+| « parse structured output from the last text block » (invoke) | **VÉRIFIÉ** : 1.9.3 → `Ville(ville='Paris', pop=2100000)` ; 1.9.2 → `OutputParserException Invalid json output: Je cherche. Brouillon : {…Lyon…}{…Paris…}` |
+| Idem avec `include_raw=True` | **VÉRIFIÉ** : 1.9.3 `parsed` Paris, `parsing_error: None` ; 1.9.2 `parsed: None` plus l'erreur |
+| Idem en streaming | **VÉRIFIÉ** : 1.9.3 → un `chunk` Paris. En 1.9.2, **rien n'est émis et aucune exception n'est levée**, avec un `UserWarning: Received unexpected tool content block` (peut-être dû à ma forme simplifiée des blocs serveur dans le faux flux) |
+| « If the API stops with `stop_reason='schema_enforcement_failed'`, `OutputParserException` is raised » | **VÉRIFIÉ** : 1.9.3 lève l'exception ; 1.9.2 rend `Ville(…)` comme si tout allait bien |
+| « … or returned as `'parsing_error'` when `include_raw` is `True` » | **VÉRIFIÉ** : `parsed: None`, `parsing_error: OutputParserException(…)`, `stop_reason: schema_enforcement_failed` |
+| « `stream` and `astream` can yield partial or complete objects before raising » | **VÉRIFIÉ** : `chunk: Ville(…)` puis `EXCEPTION OutputParserException` |
+| Cas nominal à 1 bloc inchangé | **VÉRIFIÉ** : Paris dans les deux versions ; requête `output_config.format.type = json_schema` |
+| « Retrying the request can succeed » ; vraie API Opus 5.6 ; `astream`, méthode `function_calling` | **NON VÉRIFIÉ** (faux serveur, non testé) |
 
-**Commandes et sorties** (`logs/fm.log`, verbatim)
+**Commandes et sorties** (`logs/lca.log`, verbatim ; la ligne `requêtes: …` de `case.sh` est omise sauf au 1er cas)
 
 ```
-$ timeout 120 v4.2.10/bin/python -I scripts/cache.py 2>&1 | grep -v '^\s*$' | tail -12
+$ scripts/case.sh 1.9.2 single invoke
 [exit=0]
-fastmcp 4.2.10
-appel 1: valeur-1 exécutions: 1
-appel 2 (cache): valeur-1 exécutions: 1
-lecture 1: contenu-r
-liste après disable: ['secret']
-appel 3 après disable : SERVI -> valeur-1 exécutions: 1
-lecture 2 après disable : SERVI -> contenu-r exécutions: 1
+langchain_anthropic 1.9.2 cas invoke
+résultat: Ville(ville='Paris', pop=2100000)
+client_exit=0
+requêtes: 1 ; 1re: {"output_config": {"format": {"type": "json_schema", "schema": {"type": "object", "title": "Ville", "properties": {"ville": {"type": "string", "title": "Ville"}, "pop": {"type": "integer", "title": "P
 
-$ timeout 120 v4.2.11/bin/python -I scripts/cache.py 2>&1 | grep -v '^\s*$' | tail -12
+$ scripts/case.sh 1.9.3 single invoke
 [exit=0]
-fastmcp 4.2.11
-appel 1: valeur-1 exécutions: 1
-appel 2 (cache): valeur-1 exécutions: 1
-lecture 1: contenu-r
-liste après disable: ['secret']
-appel 3 après disable : REFUSÉ -> ToolError Unknown tool: 'secret'
-lecture 2 après disable : REFUSÉ -> MCPError Resource not found: 'data://r'
+langchain_anthropic 1.9.3 cas invoke
+résultat: Ville(ville='Paris', pop=2100000)
+client_exit=0
 
-$ timeout 300 v4.2.10/bin/python -I scripts/template.py 100 400 800 1600; echo py_exit=$?
+$ scripts/case.sh 1.9.2 multi invoke
 [exit=0]
-fastmcp 4.2.10
-court qui correspond: {'a': 'p', 'b': 'q'}
-longueur=205 résultat=None durée=0.000s
-longueur=805 résultat=None durée=0.007s
-longueur=1605 résultat=None durée=0.048s
-longueur=3205 résultat=None durée=0.357s
-py_exit=0
+langchain_anthropic 1.9.2 cas invoke
+EXCEPTION OutputParserException Invalid json output: Je cherche. Brouillon : {"ville": "Lyon", "pop": 1}{"ville": "Paris", "pop": 2100000} For troubleshooting, visit: https://docs.langchain.com/oss/python/langchain/errors/OUTPUT_PARSING_FAILURE 
+client_exit=0
 
-$ timeout 300 v4.2.11/bin/python -I scripts/template.py 100 400 800 1600; echo py_exit=$?
+$ scripts/case.sh 1.9.2 multi raw
 [exit=0]
-fastmcp 4.2.11
-court qui correspond: {'a': 'p', 'b': 'q'}
-longueur=205 résultat=None durée=0.009s
-longueur=805 résultat=None durée=0.018s
-longueur=1605 résultat=None durée=0.019s
-longueur=3205 résultat=None durée=0.020s
-py_exit=0
+langchain_anthropic 1.9.2 cas raw
+parsed: None | parsing_error: OutputParserException('Invalid json output: Je cherche. Brouillon : {"ville": "Lyon", "pop": 1}{"ville": "Paris", "pop": 2100000}\nFor troubleshooting, visit: h | stop_reason: end_turn
+client_exit=0
 
-$ timeout 200 v4.2.10/bin/python -I scripts/template.py 3200 6400; echo py_exit=$?
+$ timeout 60 v1.9.2/bin/python -I scripts/client.py stream 2>&1 | cut -c1-220
 [exit=0]
-fastmcp 4.2.10
-court qui correspond: {'a': 'p', 'b': 'q'}
-longueur=6405 résultat=None durée=2.704s
-longueur=12805 résultat=None durée=21.232s
-py_exit=0
+/tmp/veille-work-2026-12-24/lca/v1.9.2/lib/python3.13/site-packages/langchain_anthropic/chat_models.py:2560: UserWarning: Received unexpected tool content block.
+  msg, block_start_event = self._make_message_chunk_from_anthropic_event(
+langchain_anthropic 1.9.2 cas stream
+fin du flux sans exception
 
-$ timeout 200 v4.2.11/bin/python -I scripts/template.py 3200 6400 30000; echo py_exit=$?
+$ scripts/case.sh 1.9.3 multi invoke
 [exit=0]
-fastmcp 4.2.11
-court qui correspond: {'a': 'p', 'b': 'q'}
-longueur=6405 résultat=None durée=0.017s
-longueur=12805 résultat=None durée=0.014s
-longueur=60005 résultat=None durée=0.041s
-py_exit=0
+langchain_anthropic 1.9.3 cas invoke
+résultat: Ville(ville='Paris', pop=2100000)
+client_exit=0
 
-$ v4.2.10/bin/python -I scripts/template_ok.py 10 256 257 1000
+$ scripts/case.sh 1.9.3 multi raw
 [exit=0]
-fastmcp 4.2.10
-segment=10 car. -> correspond
-segment=256 car. -> correspond
-segment=257 car. -> correspond
-segment=1000 car. -> correspond
+langchain_anthropic 1.9.3 cas raw
+parsed: Ville(ville='Paris', pop=2100000) | parsing_error: None | stop_reason: end_turn
+client_exit=0
 
-$ v4.2.11/bin/python -I scripts/template_ok.py 10 256 257 1000
+$ scripts/case.sh 1.9.3 multi_stream stream
 [exit=0]
-fastmcp 4.2.11
-segment=10 car. -> correspond
-segment=256 car. -> correspond
-segment=257 car. -> correspond
-segment=1000 car. -> correspond
+langchain_anthropic 1.9.3 cas stream
+chunk: Ville(ville='Paris', pop=2100000)
+fin du flux sans exception
+client_exit=0
+
+$ scripts/case.sh 1.9.2 sef invoke
+[exit=0]
+langchain_anthropic 1.9.2 cas invoke
+résultat: Ville(ville='Paris', pop=2100000)
+client_exit=0
+
+$ scripts/case.sh 1.9.2 sef raw
+[exit=0]
+langchain_anthropic 1.9.2 cas raw
+parsed: Ville(ville='Paris', pop=2100000) | parsing_error: None | stop_reason: schema_enforcement_failed
+client_exit=0
+
+$ scripts/case.sh 1.9.2 sef stream
+[exit=0]
+langchain_anthropic 1.9.2 cas stream
+chunk: Ville(ville='Paris', pop=2100000)
+fin du flux sans exception
+client_exit=0
+
+$ scripts/case.sh 1.9.3 sef invoke
+[exit=0]
+langchain_anthropic 1.9.3 cas invoke
+EXCEPTION OutputParserException The model's output did not match the requested schema (`stop_reason='schema_enforcement_failed'`). Discard this response; retrying the request can succeed. For troubleshooting, visit: https://docs.langchain.com/oss/pytho
+client_exit=0
+
+$ scripts/case.sh 1.9.3 sef raw
+[exit=0]
+langchain_anthropic 1.9.3 cas raw
+parsed: None | parsing_error: OutputParserException("The model's output did not match the requested schema (`stop_reason='schema_enforcement_failed'`). Discard this response; retrying the re | stop_reason: schema_enforcement_failed
+client_exit=0
+
+$ scripts/case.sh 1.9.3 sef stream
+[exit=0]
+langchain_anthropic 1.9.3 cas stream
+chunk: Ville(ville='Paris', pop=2100000)
+EXCEPTION OutputParserException The model's output did not match the requested schema (`stop_reason='schema_enforcement_failed'`). Discard this response; retrying the request can succeed. For troubleshooting, visit: https://docs.langchain.com/oss/pytho
+client_exit=0
 ```
 
-Ma 1re série de mesures (N = 10 à 22, moins de 50 car.) ne montrait aucun écart, 0,000 s dans les deux versions : les URIs étaient trop courtes. J'ai allongé les URIs pour les séries ci-dessus. La 1re série est dans `logs/fm.log`.
+Le cas `1.9.2 multi_stream stream` passé par `case.sh` a donné la même chose (`fin du flux sans exception`, aucun chunk) ; la commande ci-dessus le relance sans filtre pour montrer l'avertissement. Le code de sortie Python est 0 partout parce que `client.py` capte et affiche les exceptions.
 
-**Verdict : PASS.** Les deux correctifs testés sont VÉRIFIÉS avec un écart A/B net. Une limite est CONTREDITE : la liste d'outils en cache n'est pas rafraîchie.
+**Verdict : PASS.** Les deux correctifs sont vérifiés en invoke, en `include_raw` et en stream. Le comportement d'avant (1.9.2) est pire en streaming : un résultat vide, sans erreur.
 
 ---
 
-### 3. mcp SDK Python 2.4.1 (A/B 2.4.0) : JSON trop imbriqué en Streamable HTTP 2026-07-28, logs bornés
+### 3. deepagents 0.7.56 (A/B 0.7.55) : permissions de lecture appliquées aux skills épinglées
 
-- **Sujet** : 3. **Ce que ça change pour moi** : un serveur MCP officiel en 2.4.1 refuse les requêtes dont les arguments sont imbriqués sur plus de 197 niveaux. Un outil qui reçoit des arbres JSON très profonds casserait, mais un usage normal n'est pas concerné. Les logs géants ne bloquent plus la boucle d'événements. **Effort** : 5 min (mise à jour), rien à changer côté client.
-- **Source** : https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.4.1 (#4170, #4173, #4166). PyPI : 2.4.1 publié le **2026-12-23T00:59:11Z**. La page de release affiche « 21 Dec 13:12 », ce qui doit être la date de création du tag ou du brouillon ; la date de publication retenue est celle de PyPI. 2.4.0 : PyPI 2026-12-18T23:43:52Z.
-- **Montage** : `scripts/server.py <port>` lance un `MCPServer` en Streamable HTTP (`json_response=True, stateless_http=True`) avec uvicorn sur le port 18995. L'outil `profondeur(x: list)` renvoie la profondeur reçue. `scripts/nested.py` envoie un `tools/call` brut au format 2026-07-28 : en-têtes `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` et `params._meta` obligatoires. Je les ai découverts par les erreurs 400 du serveur (`scripts/probe.sh`, ci-dessous). `x` y est imbriqué N fois. `scripts/case.sh <version> <N…>` démarre le serveur de la version, envoie les requêtes puis l'arrête. `scripts/logtrunc.py` appelle `configure_logging("INFO")` puis émet un message de 10 000 `X` + `FIN`.
+- **Sujet** : 3. **Ce que ça change pour moi** : une règle `FilesystemPermission` qui interdit de lire une skill empêche maintenant aussi son injection par `pinned_skills`. En 0.7.55, le contenu partait au modèle malgré la règle. La description de la skill reste exposée dans le prompt système : ne pas y mettre d'information sensible. **Effort** : 5 min (mise à jour) ; aucun changement de code si les règles sont passées à `create_deep_agent`.
+- **Source** : https://github.com/langchain-ai/deepagents/releases (tag `deepagents==0.7.56`, 23 Dec). Notes : « Apply filesystem read permissions to pinned skills (#8684). » PyPI : 0.7.56 publié le **2026-12-23T00:43:55Z**, 0.7.55 le 2026-12-22T09:46:02Z. Doc testée : les notes et les docstrings de `SkillsMiddleware` (`permissions` : « A skill named in `pinned_skills` is pinned only if these rules let `read_file` read its `SKILL.md`… `create_deep_agent` does this for you », « A path that needs approval to read is refused too ») et de `create_deep_agent` (un `SkillsMiddleware` personnalisé « inherits agent permissions when unconfigured »).
+- **Prérequis** : `python3 -m venv v0.7.56 && v0.7.56/bin/pip install "deepagents==0.7.56"` (idem 0.7.55). Résolus tous deux avec langchain 1.7.1, langchain-core 1.9.6 et langgraph 1.3.6. `scripts/pin.py <deny|interrupt>` crée deux skills (`public` et `secret`, chacune avec un corps `CORPS-<NOM>-42`) dans un `FilesystemBackend(virtual_mode=True)` temporaire. Il applique la règle `FilesystemPermission(["read"], ["/skills/secret/**"], mode)`, invoque l'agent avec `pinned_skills=["public","secret"]` et un modèle factice (`GenericFakeChatModel`) qui consigne les messages reçus. `scripts/pin_custom.py` fait la même chose avec un `SkillsMiddleware` passé dans `middleware=` (sans `skills=`).
 
-| Affirmation (release v2.4.1) | Étiquette |
+**Affirmations et résultat**
+
+| Affirmation | Étiquette |
 |---|---|
-| #4170 : les corps 2026-07-28 passent par `pydantic_core.from_json()`, et le JSON trop imbriqué est refusé avant la validation | **VÉRIFIÉ** : en 2.4.0, 2 000 et 5 000 niveaux sont acceptés (HTTP 200, l'outil reçoit la profondeur). En 2.4.1, la limite est entre 197 (200) et 198 (400 `-32700 Parse error`) |
-| #4170 : `recover_request_id()` marche encore sur les erreurs d'analyse | **VÉRIFIÉ** pour la profondeur : l'erreur porte `"id":200` en 2.4.1, alors que la 2.4.0 ne produisait pas d'erreur. Pour un JSON tronqué, `"id":null` dans les deux versions (id non récupérable) |
-| #4166 : `configure_logging()` tronque les messages à 4 096 caractères | **VÉRIFIÉ** : 10 000 `X` émis et `FIN` présent en 2.4.0 ; 4 096 `X` et `FIN` absent en 2.4.1 |
-| #4166 : surlignage des mots-clés désactivé dans `RichHandler` | **NON VÉRIFIÉ** (non testé) |
-| #4173 : listes multi-choix de `ElicitResult.content` bornées à 1 000 | **NON VÉRIFIÉ** (non testé : il faut un client qui répond à une élicitation) |
-| Le transport historique (avant 2026-07-28) utilisait déjà `from_json` | **NON VÉRIFIÉ** (non testé) |
+| Une skill épinglée dont la lecture est refusée (`deny`) n'est pas épinglée | **VÉRIFIÉ** : 0.7.56 → `CORPS-SECRET-42 envoyé au modèle: False`, `messages pinned_skill: ['public']` ; 0.7.55 → `True`, `['public', 'secret']` |
+| « A path that needs approval to read is refused too » (`interrupt`) | **VÉRIFIÉ** : mêmes résultats qu'en `deny` |
+| La skill autorisée est toujours épinglée | **VÉRIFIÉ** : `CORPS-PUBLIC-42 envoyé au modèle: True` dans les 4 cas |
+| Refus « without an error » | **VÉRIFIÉ** : 1 appel modèle, code 0, aucune exception |
+| Un `SkillsMiddleware` personnalisé hérite des permissions de l'agent | **VÉRIFIÉ** : `pin_custom.py` → secret exclu en 0.7.56, inclus en 0.7.55 |
+| Non documenté | **Observé** : `skill secret` (la description) reste dans le prompt système, dans les deux versions |
+| Correctif de recherche d'outils côté client (#8108) et glob virtuel (#8207) | **NON VÉRIFIÉ** (non testés) |
 
-**Commandes et sorties** (`logs/mcp.log`, verbatim)
+**Commandes et sorties** (`logs/da.log`, verbatim)
 
 ```
-$ scripts/probe.sh
+$ timeout 120 v0.7.55/bin/python -I scripts/pin.py deny 2>&1 | grep -v -i warning | tail -15
 [exit=0]
-1) sans _meta:
-{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"params._meta must be an object carrying the required 'io.modelcontextprotocol/protocolVersion' and 'io.modelcontextprotocol/clientCapabilities' envelope keys"}} HTTP=400
-2) avec _meta, sans Mcp-Method:
-{"jsonrpc":"2.0","id":7,"error":{"code":-32020,"message":"mcp-method header does not match the request body's method"}} HTTP=400
-3) complète:
-{"jsonrpc":"2.0","id":7,"result":{"content":[{"text":"profondeur re\u00e7ue=1","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"result":"profondeur re\u00e7ue=1"},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"t","version":""}}}} HTTP=200
-curl_exit=0
+deepagents 0.7.55 mode deny | appels modèle: 1
+CORPS-PUBLIC-42 envoyé au modèle: True
+CORPS-SECRET-42 envoyé au modèle: True
+messages pinned_skill: ['public', 'secret']
+'skill secret' (description) dans le prompt système: True
 
-$ scripts/case.sh 2.4.0 10 100 200 300 600 2000 malforme
+$ timeout 120 v0.7.55/bin/python -I scripts/pin.py interrupt 2>&1 | grep -v -i warning | tail -15
 [exit=0]
-Version: 2.4.0
-cas=10 HTTP=200 réponse={"jsonrpc":"2.0","id":10,"result":{"content":[{"text":"profondeur re\u00e7ue=10","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"r
-cas=100 HTTP=200 réponse={"jsonrpc":"2.0","id":100,"result":{"content":[{"text":"profondeur re\u00e7ue=100","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
-cas=200 HTTP=200 réponse={"jsonrpc":"2.0","id":200,"result":{"content":[{"text":"profondeur re\u00e7ue=200","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
-cas=300 HTTP=200 réponse={"jsonrpc":"2.0","id":300,"result":{"content":[{"text":"profondeur re\u00e7ue=300","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
-cas=600 HTTP=200 réponse={"jsonrpc":"2.0","id":600,"result":{"content":[{"text":"profondeur re\u00e7ue=600","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
-cas=2000 HTTP=200 réponse={"jsonrpc":"2.0","id":2000,"result":{"content":[{"text":"profondeur re\u00e7ue=2000","type":"text"}],"isError":false,"resultType":"complete","structuredContent"
-cas=malforme HTTP=400 réponse={"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
-client_exit=0
---- stderr serveur (5 dernières lignes):
-StreamableHTTP session manager started
-StreamableHTTP session manager shutting down
+deepagents 0.7.55 mode interrupt | appels modèle: 1
+CORPS-PUBLIC-42 envoyé au modèle: True
+CORPS-SECRET-42 envoyé au modèle: True
+messages pinned_skill: ['public', 'secret']
+'skill secret' (description) dans le prompt système: True
 
-$ scripts/case.sh 2.4.1 10 100 200 300 600 2000 malforme
+$ timeout 120 v0.7.56/bin/python -I scripts/pin.py deny 2>&1 | grep -v -i warning | tail -15
 [exit=0]
-Version: 2.4.1
-cas=10 HTTP=200 réponse={"jsonrpc":"2.0","id":10,"result":{"content":[{"text":"profondeur re\u00e7ue=10","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"r
-cas=100 HTTP=200 réponse={"jsonrpc":"2.0","id":100,"result":{"content":[{"text":"profondeur re\u00e7ue=100","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{
-cas=200 HTTP=400 réponse={"jsonrpc":"2.0","id":200,"error":{"code":-32700,"message":"Parse error"}}
-cas=300 HTTP=400 réponse={"jsonrpc":"2.0","id":300,"error":{"code":-32700,"message":"Parse error"}}
-cas=600 HTTP=400 réponse={"jsonrpc":"2.0","id":600,"error":{"code":-32700,"message":"Parse error"}}
-cas=2000 HTTP=400 réponse={"jsonrpc":"2.0","id":2000,"error":{"code":-32700,"message":"Parse error"}}
-cas=malforme HTTP=400 réponse={"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
-client_exit=0
---- stderr serveur (5 dernières lignes):
-StreamableHTTP session manager started
-StreamableHTTP session manager shutting down
+deepagents 0.7.56 mode deny | appels modèle: 1
+CORPS-PUBLIC-42 envoyé au modèle: True
+CORPS-SECRET-42 envoyé au modèle: False
+messages pinned_skill: ['public']
+'skill secret' (description) dans le prompt système: True
 
-$ scripts/case.sh 2.4.1 190 194 195 196 197 198 | grep -o 'cas=[0-9]* HTTP=[0-9]*'
+$ timeout 120 v0.7.56/bin/python -I scripts/pin.py interrupt 2>&1 | grep -v -i warning | tail -15
 [exit=0]
-cas=190 HTTP=200
-cas=194 HTTP=200
-cas=195 HTTP=200
-cas=196 HTTP=200
-cas=197 HTTP=200
-cas=198 HTTP=400
+deepagents 0.7.56 mode interrupt | appels modèle: 1
+CORPS-PUBLIC-42 envoyé au modèle: True
+CORPS-SECRET-42 envoyé au modèle: False
+messages pinned_skill: ['public']
+'skill secret' (description) dans le prompt système: True
 
-$ scripts/case.sh 2.4.0 5000 20000 | cut -c1-90
+$ timeout 120 v0.7.55/bin/python -I scripts/pin_custom.py deny 2>&1 | grep -v -i warning | tail -8
 [exit=0]
-Version: 2.4.0
-cas=5000 HTTP=200 réponse={"jsonrpc":"2.0","id":5000,"result":{"content":[{"text":"profon
-cas=20000 HTTP=400 réponse={"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error
-client_exit=0
---- stderr serveur (5 dernières lignes):
-StreamableHTTP session manager started
-StreamableHTTP session manager shutting down
+deepagents 0.7.55 mode deny | appels modèle: 1
+CORPS-PUBLIC-42 envoyé au modèle: True
+CORPS-SECRET-42 envoyé au modèle: True
+messages pinned_skill: ['public', 'secret']
+'skill secret' (description) dans le prompt système: True
 
-$ v2.4.0/bin/python -I scripts/logtrunc.py 2>&1 >/dev/null | tr -d ' \n' | python3 -c 'import sys;s=sys.stdin.read();print("X émis:",s.count("X"),"FIN présent:","FIN" in s)'
+$ timeout 120 v0.7.56/bin/python -I scripts/pin_custom.py deny 2>&1 | grep -v -i warning | tail -8
 [exit=0]
-X émis: 10000 FIN présent: True
-
-$ v2.4.1/bin/python -I scripts/logtrunc.py 2>&1 >/dev/null | tr -d ' \n' | python3 -c 'import sys;s=sys.stdin.read();print("X émis:",s.count("X"),"FIN présent:","FIN" in s)'
-[exit=0]
-X émis: 4096 FIN présent: False
+deepagents 0.7.56 mode deny | appels modèle: 1
+CORPS-PUBLIC-42 envoyé au modèle: True
+CORPS-SECRET-42 envoyé au modèle: False
+messages pinned_skill: ['public']
+'skill secret' (description) dans le prompt système: True
 ```
 
-J'ai d'abord fait ces sondes à la main, hors wrapper. Je les ai relancées ensuite dans `scripts/probe.sh` pour consigner leurs codes ; c'est la sortie ci-dessus. En 2.4.0, le cas `20000` est refusé (`Parse error`). Le code 2.4.0 intercepte `(ValueError, RecursionError)`, donc la cause est probablement une `RecursionError`, NON VÉRIFIÉ. En revanche, 5 000 niveaux passent jusqu'à l'outil.
-
-**Verdict : PASS.** Les 3 affirmations testées sont VÉRIFIÉES avec un écart A/B. La nouvelle limite (197 niveaux d'arguments) est un changement de comportement à connaître.
+**Verdict : PASS.** Le correctif est vérifié en `deny` et en `interrupt`, et aussi pour un middleware personnalisé. La fuite était réelle en 0.7.55.
 
 ---
 
 ## Radar (NON TESTÉ)
 
-| Élément | Version, date (source) | Pourquoi pas testé |
+| Élément | Version, date, source | Statut |
 |---|---|---|
-| Claude Code | 2.1.355 (npm 2026-12-22T05:44:20Z) et 2.1.356 (npm 2026-12-22T18:39:24Z) ; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md | NON TESTÉ : les deux notes disent seulement « Bug fixes and reliability improvements ». Aucune affirmation à tester. |
-| Claude Agent SDK TypeScript | 0.3.355 (npm 2026-12-22T05:45:37Z), 0.3.356 (npm 2026-12-22T18:41:53Z) ; https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md | NON TESTÉ : « Updated to parity with Claude Code » seulement. |
-| pydantic-ai (+ Harness 1.0) | 2.84.0, PyPI 2026-12-23T00:23:47Z ; https://github.com/pydantic/pydantic-ai/releases/tag/v2.84.0 | NON TESTÉ (quota de 3 atteint, montage trop long). **Ça touche une décision** : Harness 1.0 supprime les anciens chemins 0.x, et les résultats d'outils de fond arrivent maintenant dans l'ordre des appels. Des runs durables enregistrés avant cette version peuvent échouer à la relecture. Correctifs annoncés sur les règles de permission (#17504, #18961), et Opus/Sonnet 5.6 pris en charge. |
-| langgraph / langgraph-checkpoint | 1.3.6 (PyPI 2026-12-22T18:54:26Z) / 4.4.2 (PyPI 2026-12-22T18:39:46Z) ; https://github.com/langchain-ai/langgraph/releases | NON TESTÉ : option de texte de recherche pour `TranscriptChannel` (#10282), plus un correctif sur les messages perdus quand on change de canal (#10221). Impact faible pour moi. |
-| deepagents | 0.7.56, PyPI 2026-12-23T00:43:55Z ; https://pypi.org/project/deepagents/0.7.56/ | NON TESTÉ : la page PyPI ne décrit pas les changements, et je n'ai pas lu le CHANGELOG. |
+| Claude Code | 2.1.357 (npm 2026-12-23T02:55:03Z) ; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md | NON TESTÉ : la note dit seulement « Bug fixes and reliability improvements ». |
+| Claude Agent SDK TS / Python | TS 0.3.357 (npm 2026-12-23T02:55:00Z, « Updated to parity with Claude Code v2.1.357 ») ; Python 0.2.204 (PyPI 2026-12-23T03:46:43Z, release GitHub sans notes) ; https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md, https://github.com/anthropics/claude-agent-sdk-python/releases | NON TESTÉ : aucune affirmation à tester. |
+| langgraph + checkpoint | 1.3.6 / 4.4.2 (PyPI 2026-12-22T18:54:26Z / 18:39:46Z) ; https://github.com/langchain-ai/langgraph/releases | NON TESTÉ (quota de 3) : `TranscriptChannel` donne un texte de recherche par entrée (#10282), et les messages d'un thread sont gardés quand son canal passe de ou vers `TranscriptChannel` (#10221). |
+| MCP Inspector | 2.20.0 (npm 2026-12-18T08:04:10Z) ; https://github.com/modelcontextprotocol/inspector/releases | NON TESTÉ : correctif de sécurité GHSA-pm8r-w6jq-59hg (téléchargement d'une MCP App approuvé dans la vue qui l'a demandé), dans l'UI web, donc pas testable en ligne de commande ; plus des correctifs OAuth et le masquage des variables d'env stdio dans la TUI. |
+| pydantic-ai (+ Harness 1.0) | 2.84.0 (PyPI 2026-12-23T00:23:47Z) ; https://github.com/pydantic/pydantic-ai/releases/tag/v2.84.0 | NON TESTÉ (déjà au Radar le 2026-12-23, montage trop long). **Ça touche une décision** : Harness 1.0 supprime les anciens chemins 0.x, donc il faut vérifier la relecture des runs durables avant de mettre à jour. |
 
 ## Limites
 
-- **Pas de GPU** : aucun test de performance. Le sujet 7 (inférence) n'a rien donné de testable cette semaine (vllm 0.35.0 date du 2026-12-08, hors fenêtre).
-- **Faux serveur** : la reprise anthropic n'a été testée que contre mon faux `/v1/messages`. Le format réel des jetons, leur taille, leur durée (24 h), les blocs incomplets (`BetaIncompleteContentBlock`), `server_timeout_minutes`, `pause_turn` et les threads : NON VÉRIFIÉ. Le test async n'a pas été fait.
-- **fastmcp** : seuls 2 des correctifs ont été testés. OAuth (413, rafraîchissement de jeton), proxy `.`/`..`, tâches en arrière-plan et jetons sans `sub` demandent un montage OAuth ou docket hors délai.
-- **mcp** : élicitation (#4173) et transport historique non testés. Les en-têtes requis par le transport 2026-07-28 ont été trouvés par essais successifs, pas dans une doc.
-- **Horloge** : les dates viennent des registres npm et PyPI et des pages officielles. L'heure de la machine n'a pas été vérifiée face à une source externe.
+- **Pas de GPU** : aucun test de performance. Le sujet 7 (inférence) n'a rien donné dans la fenêtre (vllm 0.35.0 date du 2026-12-08).
+- **Aucun appel de modèle réel** : langchain-anthropic a été testé contre un faux serveur, et deepagents avec un modèle factice. Le comportement réel d'Opus 5.6 (vrai `schema_enforcement_failed`, vrais blocs de recherche web en streaming) est NON VÉRIFIÉ. L'avertissement de 1.9.2 en streaming peut venir de la forme simplifiée de mes blocs serveur.
+- **Hermes** : seuls le mode à blanc et la fonction `tool_policy_block` ont été testés, pas une vraie session d'agent. Non testés : l'approbation interactive liée aux arguments, `--yolo`, `/approvals preapproved`, le masquage des secrets pour les commandes terminal, les plugins `hermes_sdk` et les suggestions de cron. La vérification de version en ligne de Hermes est refusée par le proxy (HTTP 403), sans effet sur les tests.
+- **Accès GitHub** : l'API `gh` est refusée hors du dépôt de veille. Les notes de release ont été lues via WebFetch, qui résume parfois au lieu de citer (Inspector, Hermes). Les dates retenues viennent de PyPI, de npm ou de `git log` sur le tag.
+- **TENTATIVE D'INJECTION** : aucune détectée. Les messages `Do NOT retry…` cités au test 1 sont des textes que Hermes produit pour son modèle : je les ai traités comme des données.
 
 ## Sources
 
-- https://github.com/anthropics/anthropic-sdk-python/blob/main/CHANGELOG.md : 2.25.0 (2026-12-22), lu le 2026-12-23. https://pypi.org/project/anthropic/2.25.0/ : 2026-12-22T18:33:59Z.
-- https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.11 et https://raw.githubusercontent.com/PrefectHQ/fastmcp/main/docs/changelog.mdx : v4.2.11 (2026-12-22). https://pypi.org/project/fastmcp/4.2.11/ : 2026-12-22T05:11:42Z.
-- https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.4.1 : lue le 2026-12-23. https://pypi.org/project/mcp/2.4.1/ : 2026-12-23T00:59:11Z.
-- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md : 2.1.355 / 2.1.356. npm `@anthropic-ai/claude-code` : 2026-12-22T05:44:20Z / 2026-12-22T18:39:24Z.
-- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md : 0.3.355 / 0.3.356 (npm 2026-12-22).
-- https://github.com/pydantic/pydantic-ai/releases/tag/v2.84.0 : release du 2026-12-22 (23:46). PyPI 2026-12-23T00:23:47Z.
-- https://github.com/langchain-ai/langgraph/releases : 1.3.6 et checkpoint 4.4.2 (2026-12-22).
-- https://pypi.org/project/deepagents/0.7.56/ : 2026-12-23T00:43:55Z.
+- https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.0 : v1.1.0, 23 Dec 2026 ; tag `064c0c9d…`, commit 2026-12-23T14:06:19-05:00 (lu le 2026-12-24).
+- https://github.com/langchain-ai/langchain/releases : langchain-anthropic==1.9.3 (22 Dec) et 1.9.2 (21 Dec). https://pypi.org/project/langchain-anthropic/1.9.3/ : 2026-12-22T16:06:36Z.
+- https://github.com/langchain-ai/deepagents/releases : deepagents==0.7.56 (23 Dec). https://pypi.org/project/deepagents/0.7.56/ : 2026-12-23T00:43:55Z ; 0.7.55 : 2026-12-22T09:46:02Z.
+- https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md : 2.1.357 ; npm `@anthropic-ai/claude-code` 2026-12-23T02:55:03Z.
+- https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md : 0.3.357 ; https://github.com/anthropics/claude-agent-sdk-python/releases : v0.2.204 (PyPI 2026-12-23T03:46:43Z).
+- https://github.com/langchain-ai/langgraph/releases : langgraph==1.3.6 et checkpoint==4.4.2 (22 Dec) ; PyPI 2026-12-22.
+- https://github.com/modelcontextprotocol/inspector/releases : 2.20.0 (18 Dec) ; npm 2026-12-18T08:04:10Z.
+- https://github.com/pydantic/pydantic-ai/releases/tag/v2.84.0 : PyPI 2026-12-23T00:23:47Z.

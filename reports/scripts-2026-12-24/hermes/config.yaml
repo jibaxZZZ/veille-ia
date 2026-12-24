@@ -1,0 +1,7 @@
+approvals:
+  tools:
+    send_message: allow
+    "send_*": ask
+    "send_message(target=telegram:*)": deny
+    "send_email(to=*@blocked.example)": deny
+    "mcp_gmail_*": ask
