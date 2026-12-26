@@ -1,0 +1,5 @@
+model_list:
+  - model_name: fake
+    litellm_params: {model: anthropic/claude-opus-5-6, api_base: "http://127.0.0.1:8901", api_key: fake-key}
+general_settings:
+  master_key: "sk-<64 caractères hex aléatoires>"
