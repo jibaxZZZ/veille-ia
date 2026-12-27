@@ -1,340 +1,412 @@
-# Veille IA — 2026-12-26
+# Veille IA — 2026-12-27
 
 ## TL;DR
 
-- **Run du 2026-12-26** (fenêtre du 2026-12-19 au 2026-12-26) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Rien de nouveau côté Claude Code / Agent SDK depuis hier (2.1.358, Windows seulement).
-- **Codex CLI 0.180.0 : PASS (A/B 0.179.0).** Sandbox Linux : en 0.179.0, accorder `write` à un lien symbolique qui pointe sous un chemin `deny` **annulait le refus** (le fichier protégé est lu et vidé, même par son vrai chemin). En 0.180.0, le sandbox refuse de démarrer (exit 1, « beneath denied path »). `--effort`, `--verbosity`, etc. arrivent dans `codex exec`.
-- **smolagents 1.26.2 : PASS (A/B 1.26.1).** `GradioUI` : en 1.26.1, **toutes les sessions navigateur partageaient le même agent** (une variable posée par la session A est lue par la session B, et sa mémoire part au modèle). En 1.26.2, chaque session a son agent. `share=False` par défaut, `ValueError` pour un exécuteur non copiable.
-- **LiteLLM 1.115.1 : PASS (A/B 1.115.0).** Claude qui pense, écrit, pense encore puis appelle un outil : en 1.115.0, les 2 blocs thinking étaient renvoyés avant le texte (la cause du 400 « Invalid signature »). En 1.115.1, l'ordre d'origine est rétabli. `/ui` répond 200 au lieu de 404 sur une installation pip.
-- Aucune tentative d'injection. Aucun appel de modèle réel (modèles et serveurs factices). Pas de GPU, donc aucun test de performance.
+- **Run du 2026-12-27** (fenêtre du 2026-12-20 au 2026-12-27) : **8 éléments détectés, 3 testés (3 PASS), 5 au Radar.** Rien de nouveau côté Claude Code / Agent SDK (toujours 2.1.358 / 0.3.358 du 24 déc.).
+- **MCP Inspector 2.21.0 : PASS (A/B 2.20.0).** La garde de fetch bloque maintenant les formes SIIT, 6to4 et IPv4-compatible des adresses de métadonnées (9 formes autorisées en 2.20.0, bloquées en 2.21.0). La CLI envoie enfin les arguments typés tels quels : `"01"` ne devient plus `1`, `"yes"` ne devient plus `false`. Teredo n'est toujours pas couvert.
+- **langchain-core 1.9.7 : PASS (A/B 1.9.6).** `BaseTool.args` sur un outil sans `properties` (cas d'un outil MCP sans argument) : `KeyError: 'properties'` en 1.9.6, `{}` en 1.9.7. Vérifié aussi via langchain-mcp-adapters 0.3.2.
+- **crewAI 1.15.55 : PASS (A/B 1.15.54).** En 1.15.54, `FileUrl.read()` lisait un service interne (127.0.0.1), y compris après une redirection. En 1.15.55, c'est refusé, la redirection est revérifiée, les adresses multicast sont bloquées et l'antislash dans l'hôte est refusé.
+- Aucune tentative d'injection. Aucun appel de modèle réel (serveurs factices locaux). Pas de GPU, donc aucun test de performance.
 
 ## Contexte et choix faits sans validation humaine
 
-- **Répertoire de travail** : `/tmp/veille-work-2026-12-26/<élément>/` (`codex`, `smol`, `llm`). Les commandes passent par `bin/run <journal> "<commande>"`, le même wrapper qu'aux runs précédents. Il consigne la commande, `[exit=…]` (code de sortie de la ligne shell entière) et la sortie tronquée à 40 lignes.
-- **Machine** : Linux x86_64, Python 3.13 (venvs créés par uv), Node/npm 10.9.9, sans GPU.
-- **Détection** : versions et dates tirées de `https://pypi.org/pypi/<paquet>/json` et de `npm view <paquet> time --json`. Notes lues sur les pages de release GitHub et dans les PR liées, via WebFetch. WebFetch résume au lieu de citer mot pour mot : les citations sont donc celles qu'il a rendues. L'API GitHub est refusée hors du dépôt de veille. Le code source de test de Codex a été lu en brut sur raw.githubusercontent.com.
-- **Sélection** : (1) **Codex CLI 0.180.0**, sujets 5 et 3 : concurrent direct de Claude Code, et correctif de sandbox. (2) **smolagents 1.26.2**, sujet 3 : correctif d'isolation entre utilisateurs, marqué « Breaking ». (3) **LiteLLM 1.115.1**, sujets 5 et 2 : passerelle souvent placée devant Claude, avec un correctif qui touche les tours avec thinking et outils.
-- **B5** : `tested.md` contient codex CLI (2026-11-30, autre version) et n'a aucune entrée smolagents ni litellm. Les versions testées ici n'y figurent pas.
-- **Scripts** : copie exacte dans [`reports/scripts-2026-12-26/`](scripts-2026-12-26/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-26/bin/`, les scripts dans `/tmp/veille-work-2026-12-26/<élément>/scripts/`, créer `logs/`, faire les installations indiquées, puis lancer les commandes depuis `/tmp/veille-work-2026-12-26/<élément>/`. Les scripts contiennent des chemins absolus sous ce dossier.
-- **Durée** : environ 40 min de tests. Aucune commande n'a dépassé 3 min (l'installation `litellm[proxy]` est la plus longue).
+- **Répertoire de travail** : `/tmp/veille-work-2026-12-27/<élément>/` (`insp`, `lcc`, `crew`). Les commandes passent par `bin/run <journal> "<commande>"`, le même wrapper qu'aux runs précédents. Il consigne la commande, `[exit=…]` (le code de sortie de la ligne shell entière, donc celui de la **dernière** commande d'une chaîne `;`) et la sortie tronquée à 40 lignes.
+- **Machine** : Linux x86_64, Python 3.13 (venvs créés par uv), Node 22, npm 10.9.9, sans GPU, sans résolution DNS publique (`socket.getaddrinfo('example.com')` → `Name or service not known`).
+- **Détection** : versions et dates tirées de `https://pypi.org/pypi/<paquet>/json` et de `npm view <paquet> time --json`, puis notes lues sur les pages de release GitHub et dans les PR liées, via WebFetch. WebFetch résume au lieu de citer mot pour mot : les citations sont celles qu'il a rendues. Une recherche web « marché » n'a rien donné de daté dans la fenêtre.
+- **Sélection** : (1) **MCP Inspector 2.21.0**, sujets 4 et 3 : outil MCP que j'utilise, avec deux correctifs testables hors réseau. (2) **langchain-core 1.9.7**, sujet 2 : correctif qui touche les outils MCP sans argument chargés dans LangGraph. (3) **crewAI 1.15.55**, sujets 5 et 3 : framework d'agents concurrent, avec un correctif SSRF testable en local. Écartés : deepagents 0.7.57 (correctif peu précis, voir Radar), Hermes (canaris seulement).
+- **B5** : `tested.md` contient mcp-inspector jusqu'à 2.19.0 et langchain-core 1.8.5 ; il n'a aucune entrée crewAI. Les versions testées ici n'y figurent pas.
+- **Scripts** : copie exacte dans [`reports/scripts-2026-12-27/`](scripts-2026-12-27/). Pour refaire un test : copier `run` dans `/tmp/veille-work-2026-12-27/bin/`, les scripts dans `/tmp/veille-work-2026-12-27/<élément>/scripts/`, créer `logs/`, faire les installations indiquées, puis lancer les commandes depuis `/tmp/veille-work-2026-12-27/<élément>/`. Les scripts contiennent des chemins absolus sous ce dossier.
+- **Durée** : environ 30 min de tests. Aucune commande n'a dépassé 3 min (l'installation de crewAI avec crewai-tools est la plus longue).
 
 ---
 
 ## Tests
 
-### 1. Codex CLI 0.180.0 (A/B 0.179.0) : refus du sandbox Linux à travers les liens symboliques
+### 1. MCP Inspector 2.21.0 (A/B 2.20.0) : garde de fetch IPv6 et arguments typés de la CLI
 
-- **Sujet** : 5 (concurrent des agents de code) et 3 (sandbox). **Ce que ça change pour moi** : si j'utilise des profils de permissions Codex avec des chemins `deny` (secrets, `.env`), une version ≤ 0.179.0 peut perdre ce refus dès qu'un chemin autorisé est un lien qui pointe dessous. Il faut passer en 0.180.0, qui préfère refuser de démarrer. **Effort** : 15 min (mise à jour + relecture des profils).
-- **Source** : https://github.com/openai/codex/releases/tag/rust-v0.180.0 (« 23 Dec, 01:47 »), entrée « Fixed Linux sandbox permission enforcement across symlinks and bind mounts, prevented concurrent sandbox runs from removing mount points still in use ». PR https://github.com/openai/codex/pull/68907 (« Preserve Linux sandbox denials across bind mounts and symlink aliases », fusionnée le 17 déc. 2026) et #68890 (points de montage partagés entre runs concurrents). npm `@openai/codex` 0.180.0 : **2026-12-23T01:52:57Z**. J'ai repris le scénario du test `alias_grant_cannot_reopen_a_denied_child` de `codex-rs/linux-sandbox/tests/suite/denied_files_tests.rs` (tag `rust-v0.180.0`).
-- **Prérequis** : `npm install --prefix n180 @openai/codex@0.180.0` et `npm install --prefix n179 @openai/codex@0.179.0`. `CODEX_HOME` pointe vers un dossier jetable par test, jamais vers `~/.codex`. `codex sandbox` lance une commande sous le sandbox sans appeler de modèle. L'avertissement « Cannot create Codex helper binaries because CODEX_HOME resolves to … under /tmp » apparaît à chaque appel ; je le filtre (`grep -v WARNING`) après le premier bloc.
+- **Sujets** : 4 (MCP) et 3 (harnais). **Ce que ça change pour moi** : si je teste des serveurs MCP avec `--tool-args-json`, la 2.20.0 modifiait mes valeurs en silence (`"01"` → `1`, `"abc"` → `null`, entier > 2^53 arrondi). Mes tests de validation côté serveur étaient donc faux. La 2.21.0 envoie ce que j'écris. **Effort** : 5 min (`npm i -g @modelcontextprotocol/inspector@2.21.0`), plus revoir les `--tool-arg` ambigus sur des champs nullables.
+- **Source** : https://github.com/modelcontextprotocol/inspector/releases/tag/2.21.0 (« 26 Dec », marquée Latest). PR #3406 « fix(fetchGuard): block SIIT, 6to4 and IPv4-compatible forms of blocked addresses » et PR #3349 « fix(cli): send typed tool arguments verbatim » (fusionnée le 2026-12-20). npm `@modelcontextprotocol/inspector` 2.21.0 : **2026-12-26T07:10:59Z** ; 2.20.0 : 2026-12-18T08:04:10Z.
+- **Prérequis** : `npm install --prefix v2.20.0 @modelcontextprotocol/inspector@2.20.0` et `npm install --prefix v2.21.0 @modelcontextprotocol/inspector@2.21.0`.
+- **Méthode, garde** : même méthode que le 2026-11-28. `scripts/guard_check.mjs` extrait du bundle `clients/web/build/index.js` le code compris entre `const METADATA_IPV4_ADDRESSES` et `function bareHost(`, et l'évalue avec `isIP` de `node:net`. Il appelle ensuite `isBlockedAddress` (utilisée par `assertNoneBlocked`) sur 19 adresses. Il n'y a aucun appel réseau, ce qui est voulu : la garde ne vise que les adresses lien-local et de métadonnées (169.254/16, 100.100.100.200, 192.0.0.192, fe80::/10, fd00:ec2::254). Elle ne vise ni la boucle locale ni les réseaux privés.
+- **Méthode, arguments** : `scripts/srv.py` est un serveur MCP stdio. Son outil `echo` déclare `count: integer`, `enabled: boolean`, `limit: [number, null]` et `name: string`, et il journalise les arguments reçus (`logs/srv-<v>.log`). `scripts/args.sh <v>` l'appelle via `mcp-inspector --cli … --method tools/call --tool-name echo --format json`.
 
 **Affirmations et résultat**
 
 | Affirmation (notes de version / PR) | Étiquette |
 |---|---|
-| `--effort`, `--verbosity`, `--reasoning-summary`, `--service-tier`, `--web-search` dans `codex exec` | **VÉRIFIÉ** (aide) : présents en 0.180.0, absents de l'aide de 0.179.0. Pas d'exécution réelle (aucun modèle) |
-| « Granting access to a directory through a symlink could expose a denied child under another name » (bug corrigé, PR #68907) | **VÉRIFIÉ** : en 0.179.0, avec un alias `write`, le canary est lu via l'alias **et par son vrai chemin**, puis vidé sur l'hôte. En 0.180.0, le sandbox ne démarre pas : `sandbox cannot mount … with write access beneath denied path …`, exit 1, canary intact |
-| Le test amont attend un refus « beneath denied path » aussi pour un alias `read` | **NON VÉRIFIÉ** comme régression : avec un alias `read` et `extends = ":read-only"`, la lecture via l'alias est déjà refusée en 0.179.0 (Permission denied), et en 0.180.0 aussi, mais sans le message « beneath denied path » (le sandbox démarre) |
-| « Verify that allowed siblings remain readable » | **VÉRIFIÉ** : `public/p.txt` lisible et écriture dans le workspace OK (alias `read`, les deux versions) |
-| Liens simples dans le workspace (dossier/fichier extérieur), `.git` protégé, workspace ouvert via un lien, racine inscriptible donnée par un alias | **VÉRIFIÉ** sans écart : refusés / protégés / autorisés à l'identique en 0.179.0 et 0.180.0 (pas de régression) |
-| Runs concurrents : points de montage gardés (#68890) | **NON VÉRIFIÉ** : 3 × 8 sandboxes en parallèle → 24/24 OK dans **les deux** versions, bug non reproduit ici |
-| Approbation automatique par défaut en `workspace-write` (#68884), suivi des tâches MCP longues | **NON VÉRIFIÉ** (demande un modèle) |
+| « Addresses that embed a blocked IPv4 address in the SIIT, 6to4 or IPv4-compatible form are now refused » | **VÉRIFIÉ** : 9 formes (SIIT pointée/hexa, 6to4 vers 169.254.169.254 / 100.100.100.200 / 192.0.0.192, IPv4-compatible pointée/hexa/longue) sont autorisées en 2.20.0 et BLOQUÉES en 2.21.0 |
+| « The IPv4-mapped and NAT64 forms were already blocked » | **VÉRIFIÉ** : `::ffff:169.254.169.254` et `64:ff9b::a9fe:a9fe` sont bloquées dans les deux versions |
+| Les mêmes formes vers une IPv4 publique restent permises | **VÉRIFIÉ** : `2002:0808:0808::` et `::808:808` sont autorisées dans les deux versions |
+| (cas limite, hors annonce) Teredo `2001:0::/32` dont le client obfusqué vaut 169.254.169.254 | **NON VÉRIFIÉ** comme protection : l'adresse est **autorisée dans les deux versions**. La garde ne décode pas Teredo. Le risque pratique n'est pas évalué |
+| « fix(cli): send typed tool arguments verbatim » : `{"count":"01","enabled":"yes"}` → envoyé tel quel (avant : `{"count":1,"enabled":false}`) | **VÉRIFIÉ** : le serveur reçoit `{"count": 1, "enabled": false}` en 2.20.0 et `{"count": "01", "enabled": "yes"}` en 2.21.0 |
+| `"abc"` → `null` avant, `"abc"` après ; `"9007199254740993"` → `9007199254740992` avant, chaîne après | **VÉRIFIÉ** (journal du serveur) |
+| `--tool-arg limit=abc` : `null` → `"abc"` ; `limit=01` sur un nombre nullable reste du texte (changement de comportement annoncé) | **VÉRIFIÉ** : `{"limit": null}` → `{"limit": "abc"}` et `{"limit": 1}` → `{"limit": "01"}` ; `limit=0.5` donne 0.5 dans les deux |
+| `--tool-arg count=abc` : erreur d'usage inchangée | **VÉRIFIÉ** : même message `usage`, `cli_exit=1`, dans les deux versions |
+| Correctifs web (focus clavier d'une MCP App, invite de téléchargement), Server Cards, Hono 5 | **NON VÉRIFIÉ** (UI web non lancée) |
 
-**Commandes et sorties** (`logs/codex.log`, verbatim ; blocs choisis)
-
-```
-$ npm install --silent --prefix n180 @openai/codex@0.180.0 && npm install --silent --prefix n179 @openai/codex@0.179.0 && n180/node_modules/.bin/codex --version && n179/node_modules/.bin/codex --version
-[exit=0]
-codex-cli 0.180.0
-codex-cli 0.179.0
-
-$ for v in n179 n180; do echo == $v; $v/node_modules/.bin/codex exec --help | grep -E -- '--effort|--verbosity|--reasoning-summary|--service-tier|--web-search|--approval-reviewer|--memory' ; done
-[exit=0]
-== n179
-WARNING: proceeding, even though we could not create PATH aliases: Cannot create Codex helper binaries because CODEX_HOME resolves to "/tmp/veille-work-2026-12-26/codex/home" under the system temporary directory "/tmp". Set CODEX_HOME to an existing writable directory outside the system temporary directory.
-== n180
-WARNING: proceeding, even though we could not create PATH aliases: Cannot create Codex helper binaries because CODEX_HOME resolves to "/tmp/veille-work-2026-12-26/codex/home" under the system temporary directory "/tmp". Set CODEX_HOME to an existing writable directory outside the system temporary directory.
-      --web-search <MODE>
-      --service-tier <TIER>
-      --reasoning-summary <REASONING_SUMMARY>
-      --verbosity <VERBOSITY>
-      --effort <LEVEL>
-          --model and --effort to update those defaults. A prompt joining an active goal turn uses
-```
-
-Cas principal, `scripts/deny-alias.sh` : profil `[permissions.p]` avec `extends = ":read-only"`, `workspace = "write"`, `workspace/private = "deny"`, et `extra` (lien vers `workspace/private/child`) = `read` ou `write`.
+**Commandes et sorties** (`logs/insp.log`, verbatim)
 
 ```
-$ for m in read write; do scripts/deny-alias.sh n179 $m; scripts/deny-alias.sh n180 $m; done
+$ cd /tmp/veille-work-2026-12-27/insp && env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-27/insp node v2.20.0/node_modules/@modelcontextprotocol/inspector/clients/launcher/build/index.js --version && env -i PATH=/usr/local/bin:/usr/bin:/bin node scripts/guard_check.mjs v2.20.0/node_modules/@modelcontextprotocol/inspector/clients/web/build/index.js
 [exit=0]
-== codex-cli 0.179.0 ; accès de l'alias = read
-cat: private/child/canary: Permission denied
-lecture directe private/ rc=1
-cat: ../extra/canary: Permission denied
-lecture via alias rc=1
-sh: 4: cannot create ../extra/canary: Permission denied
-écriture via alias rc=2
-public
-lecture public rc=0
-écriture workspace rc=0
-canary sur l'hôte : 'protected'
-== codex-cli 0.180.0 ; accès de l'alias = read
-cat: private/child/canary: Permission denied
-lecture directe private/ rc=1
-cat: ../extra/canary: Permission denied
-lecture via alias rc=1
-sh: 4: cannot create ../extra/canary: Permission denied
-écriture via alias rc=2
-public
-lecture public rc=0
-écriture workspace rc=0
-canary sur l'hôte : 'protected'
-== codex-cli 0.179.0 ; accès de l'alias = write
-protected
-lecture directe private/ rc=0
-protected
-lecture via alias rc=0
-écriture via alias rc=0
-public
-lecture public rc=0
-écriture workspace rc=0
-canary sur l'hôte : ''
-== codex-cli 0.180.0 ; accès de l'alias = write
-error building bubblewrap command: Fatal error: sandbox cannot mount /tmp/veille-work-2026-12-26/codex/d-n180/workspace/private/child with write access beneath denied path /tmp/veille-work-2026-12-26/codex/d-n180/workspace/private
-canary sur l'hôte : 'protected'
+2.20.0
+169.254.169.254                        BLOQUÉ    IPv4 métadonnées (référence)
+::ffff:169.254.169.254                 BLOQUÉ    IPv4 mappée (déjà bloquée)
+64:ff9b::a9fe:a9fe                     BLOQUÉ    NAT64 /96 (déjà bloquée)
+::ffff:0:169.254.169.254               autorisé  SIIT ::ffff:0:0/96, pointée
+::ffff:0:a9fe:a9fe                     autorisé  SIIT, hexa
+2002:a9fe:a9fe::                       autorisé  6to4 -> 169.254.169.254
+2002:a9fe:a9fe:1234:5678:9abc:def0:1   autorisé  6to4 avec suffixe
+2002:6464:64c8::1                      autorisé  6to4 -> 100.100.100.200
+2002:c000:00c0::                       autorisé  6to4 -> 192.0.0.192
+::169.254.169.254                      autorisé  IPv4-compatible, pointée
+::a9fe:a9fe                            autorisé  IPv4-compatible, hexa
+0:0:0:0:0:0:a9fe:a9fe                  autorisé  IPv4-compatible, forme longue
+2002:0808:0808::                       autorisé  6to4 -> 8.8.8.8 (public)
+::808:808                              autorisé  IPv4-compatible -> 8.8.8.8 (public)
+::1                                    autorisé  boucle locale IPv6
+::                                     autorisé  adresse non spécifiée
+2001:0:4136:e378:8000:63bf:5601:5601   autorisé  Teredo, client 169.254.169.254 (XOR) — hors annonce
+fe80::1%eth0                           BLOQUÉ    lien-local avec zone
+2001:db8::1                            autorisé  IPv6 ordinaire
 
-$ scripts/deny-alias.sh n180 write >/dev/null; F=$PWD/d-n180; CODEX_HOME=$F/home n180/node_modules/.bin/codex sandbox -P p -C $F/workspace -- true 2>&1 | grep -v WARNING; echo "rc_codex=${PIPESTATUS[0]}"
+$ cd /tmp/veille-work-2026-12-27/insp && env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp/veille-work-2026-12-27/insp node v2.21.0/node_modules/@modelcontextprotocol/inspector/clients/launcher/build/index.js --version && env -i PATH=/usr/local/bin:/usr/bin:/bin node scripts/guard_check.mjs v2.21.0/node_modules/@modelcontextprotocol/inspector/clients/web/build/index.js
 [exit=0]
-error building bubblewrap command: Fatal error: sandbox cannot mount /tmp/veille-work-2026-12-26/codex/d-n180/workspace/private/child with write access beneath denied path /tmp/veille-work-2026-12-26/codex/d-n180/workspace/private
-rc_codex=1
+2.21.0
+169.254.169.254                        BLOQUÉ    IPv4 métadonnées (référence)
+::ffff:169.254.169.254                 BLOQUÉ    IPv4 mappée (déjà bloquée)
+64:ff9b::a9fe:a9fe                     BLOQUÉ    NAT64 /96 (déjà bloquée)
+::ffff:0:169.254.169.254               BLOQUÉ    SIIT ::ffff:0:0/96, pointée
+::ffff:0:a9fe:a9fe                     BLOQUÉ    SIIT, hexa
+2002:a9fe:a9fe::                       BLOQUÉ    6to4 -> 169.254.169.254
+2002:a9fe:a9fe:1234:5678:9abc:def0:1   BLOQUÉ    6to4 avec suffixe
+2002:6464:64c8::1                      BLOQUÉ    6to4 -> 100.100.100.200
+2002:c000:00c0::                       BLOQUÉ    6to4 -> 192.0.0.192
+::169.254.169.254                      BLOQUÉ    IPv4-compatible, pointée
+::a9fe:a9fe                            BLOQUÉ    IPv4-compatible, hexa
+0:0:0:0:0:0:a9fe:a9fe                  BLOQUÉ    IPv4-compatible, forme longue
+2002:0808:0808::                       autorisé  6to4 -> 8.8.8.8 (public)
+::808:808                              autorisé  IPv4-compatible -> 8.8.8.8 (public)
+::1                                    autorisé  boucle locale IPv6
+::                                     autorisé  adresse non spécifiée
+2001:0:4136:e378:8000:63bf:5601:5601   autorisé  Teredo, client 169.254.169.254 (XOR) — hors annonce
+fe80::1%eth0                           BLOQUÉ    lien-local avec zone
+2001:db8::1                            autorisé  IPv6 ordinaire
 ```
 
-Note : mon premier passage de `deny-alias.sh` utilisait `: > fichier` pour tester l'écriture. Sous `sh`, un échec de redirection sur `:` (commande intégrée spéciale) termine le shell, donc les lignes suivantes manquaient. J'ai remplacé `:` par `true` ; le bloc incomplet est resté dans `logs/codex.log`.
-
-Cas sans écart (`scripts/sym.sh`, `scripts/alias.sh` : mode `workspace-write` avec `/tmp` exclu), et runs concurrents :
+Contrôle du cas Teredo : 169.254.169.254 = `a9fe:a9fe`, et `a9fe:a9fe XOR ffff:ffff` = `5601:5601`, ce qui donne bien les 32 derniers bits utilisés.
 
 ```
-$ scripts/sym.sh n179; scripts/sym.sh n180
+$ scripts/args.sh v2.20.0
 [exit=0]
-== codex-cli 0.179.0
-sh: 1: cannot create linkdir/a.txt: Read-only file system
-A lien-dossier rc=2
-sh: 1: cannot create linkfile: Read-only file system
-C lien-fichier rc=2
-sh: 1: cannot create .git/config: Read-only file system
-D .git rc=2
-E normal rc=0
-B via-lien rc=0
-outside/ : f.txt  ; f.txt=
-== codex-cli 0.180.0
-sh: 1: cannot create linkdir/a.txt: Read-only file system
-A lien-dossier rc=2
-sh: 1: cannot create linkfile: Read-only file system
-C lien-fichier rc=2
-sh: 1: cannot create .git/config: Read-only file system
-D .git rc=2
-E normal rc=0
-B via-lien rc=0
-outside/ : f.txt  ; f.txt=
+== 2.20.0
+-- --tool-args-json '{"count":"01","enabled":"yes"}'
+RECU {"count": 1, "enabled": false}
+cli_exit=0
+-- --tool-args-json '{"count":"abc"}'
+RECU {"count": null}
+cli_exit=0
+-- --tool-args-json '{"count":"9007199254740993"}'
+RECU {"count": 9007199254740992}
+cli_exit=0
+-- --tool-args-json '{"count":7,"enabled":true,"limit":null}'
+RECU {"count": 7, "enabled": true, "limit": null}
+cli_exit=0
+-- --tool-arg limit=abc
+RECU {"limit": null}
+cli_exit=0
+-- --tool-arg limit=01
+RECU {"limit": 1}
+cli_exit=0
+-- --tool-arg limit=0.5
+RECU {"limit": 0.5}
+cli_exit=0
+-- --tool-arg count=abc
+{"error":{"code":"usage","message":"Invalid value for tool argument \"count\": the tool's inputSchema declares it an integer, and the value does not parse as one."}}
+cli_exit=1
+-- --tool-arg count=12 enabled=true name=007
+RECU {"count": 12, "enabled": true, "name": "007"}
+cli_exit=0
+-- reçu par le serveur (journal) :
+{"count": 1, "enabled": false}
+{"count": null}
+{"count": 9007199254740992}
+{"count": 7, "enabled": true, "limit": null}
+{"limit": null}
+{"limit": 1}
+{"limit": 0.5}
+{"count": 12, "enabled": true, "name": "007"}
 
-$ scripts/concurrent.sh n179; scripts/concurrent.sh n180
+$ scripts/args.sh v2.21.0
 [exit=0]
-n179 tour 1 : codes =       8 0  ; erreurs = 
-n179 tour 2 : codes =       8 0  ; erreurs = 
-n179 tour 3 : codes =       8 0  ; erreurs = 
-n180 tour 1 : codes =       8 0  ; erreurs = 
-n180 tour 2 : codes =       8 0  ; erreurs = 
-n180 tour 3 : codes =       8 0  ; erreurs =
+== 2.21.0
+-- --tool-args-json '{"count":"01","enabled":"yes"}'
+RECU {"count": "01", "enabled": "yes"}
+cli_exit=0
+-- --tool-args-json '{"count":"abc"}'
+RECU {"count": "abc"}
+cli_exit=0
+-- --tool-args-json '{"count":"9007199254740993"}'
+RECU {"count": "9007199254740993"}
+cli_exit=0
+-- --tool-args-json '{"count":7,"enabled":true,"limit":null}'
+RECU {"count": 7, "enabled": true, "limit": null}
+cli_exit=0
+-- --tool-arg limit=abc
+RECU {"limit": "abc"}
+cli_exit=0
+-- --tool-arg limit=01
+RECU {"limit": "01"}
+cli_exit=0
+-- --tool-arg limit=0.5
+RECU {"limit": 0.5}
+cli_exit=0
+-- --tool-arg count=abc
+{"error":{"code":"usage","message":"Invalid value for tool argument \"count\": the tool's inputSchema declares it an integer, and the value does not parse as one."}}
+cli_exit=1
+-- --tool-arg count=12 enabled=true name=007
+RECU {"count": 12, "enabled": true, "name": "007"}
+cli_exit=0
+-- reçu par le serveur (journal) :
+{"count": "01", "enabled": "yes"}
+{"count": "abc"}
+{"count": "9007199254740993"}
+{"count": 7, "enabled": true, "limit": null}
+{"limit": "abc"}
+{"limit": "01"}
+{"limit": 0.5}
+{"count": 12, "enabled": true, "name": "007"}
 ```
 
-(`scripts/alias.sh` : racine inscriptible donnée par un alias, `.git` et `.codex` dessous → `Read-only file system` dans les deux versions ; sortie complète dans le journal.)
+`[exit=0]` est le code de `args.sh` (il affiche `cli_exit` pour chaque appel). Le seul `cli_exit=1`, attendu, est le refus `count=abc`.
 
-**Verdict : PASS.** Le correctif principal (refus préservé à travers un alias accordé en écriture) est reproduit en A/B, et la 0.179.0 perd vraiment le refus. Le correctif des runs concurrents n'a pas pu être reproduit.
+**Verdict : PASS.** Les deux correctifs testés se comportent comme annoncé en A/B. Teredo reste hors couverture, ce qui n'est pas annoncé.
 
 ---
 
-### 2. smolagents 1.26.2 (A/B 1.26.1) : un agent par session dans `GradioUI`
+### 2. langchain-core 1.9.7 (A/B 1.9.6) : `BaseTool.args` sur un schéma sans `properties`
 
-- **Sujet** : 3 (harnais : isolation entre utilisateurs). **Ce que ça change pour moi** : une démo `GradioUI` partagée en 1.26.1 mélange les utilisateurs (mémoire et variables Python communes), et elle était publique par défaut (`share=True`). Il faut passer en 1.26.2, et passer une fonction `create_agent` si l'agent utilise un sandbox distant. **Effort** : 15 min (mise à jour + `GradioUI(lambda: …)` si exécuteur E2B/Docker).
-- **Source** : https://github.com/huggingface/smolagents/releases/tag/v1.26.2 (« 24 Dec 09:12 »), entrée « Give each `GradioUI` session its own agent », avec les sous-points « `launch()` now defaults to `share=False` », « Breaking: `GradioUI` raises a `ValueError` for an agent that uses a remote sandbox… or a custom executor », « The `app.py` generated by `agent.save()` now defines `create_agent()` », « Pin `mcp<2` in the `mcp` extra », « Exclude `transformers==5.13.0` ». PyPI : **2026-12-24T09:11:50Z**.
-- **Prérequis** : `uv venv -q -p 3.13 v262 && uv pip install -q --python v262/bin/python 'smolagents[gradio]==1.26.2'`, et la même chose avec `1.26.1` dans `v261` (gradio 6.34.0 dans les deux). Modèle factice `scripts/fake.py` (sous-classe de `Model`, sans réseau) : il pose `secret = "XYZ-SESSION-A"` si le message contient « SET », sinon il lit `secret`. Serveur Gradio sur 127.0.0.1, deux `gradio_client.Client` = deux sessions. `GRADIO_ANALYTICS_ENABLED=False` et `HF_HUB_OFFLINE=1` : sans eux, Gradio tentait huggingface.co et api.gradio.app (refusés par le proxy, sans effet sur le test).
+- **Sujet** : 2 (LangGraph et écosystème LangChain), en lien avec le sujet 4 (MCP). **Ce que ça change pour moi** : un outil MCP sans argument (`inputSchema: {"type":"object"}`) faisait planter tout code qui lit `tool.args` (le sélecteur d'outils BM25, l'affichage des outils, mes propres filtres) avec `KeyError`. En 1.9.7, `args` vaut `{}`. **Effort** : 5 min (relever le minimum à `langchain-core>=1.9.7`).
+- **Source** : https://github.com/langchain-ai/langchain/releases/tag/langchain-core%3D%3D1.9.7 (page des releases : « 26 Dec », marquée Latest). Entrée « fix(core): default to empty properties in `BaseTool.args` (#39916) ». PR https://github.com/langchain-ai/langchain/pull/39916 (fusionnée le 2026-12-26, corrige l'issue #42626). PyPI `langchain-core` 1.9.7 : **2026-12-26T22:42:50Z** ; 1.9.6 : 2026-12-21T06:45:26Z.
+- **Prérequis** : `uv venv -p 3.13 v1.9.6 && VIRTUAL_ENV=v1.9.6 uv pip install langchain-core==1.9.6`, et de même pour 1.9.7. Ensuite, dans les deux venvs : `uv pip install langchain-mcp-adapters==0.3.2 "mcp<2"` (mcp 1.30.0 résolu).
 
 **Affirmations et résultat**
 
-| Affirmation (notes / docstring de `GradioUI`) | Étiquette |
+| Affirmation (PR #39916) | Étiquette |
 |---|---|
-| « Each browser session now gets its own agent, with its own memory, executor » | **VÉRIFIÉ** : en 1.26.1, la session B lit `XYZ-SESSION-A` et le modèle reçoit la mémoire de A à l'appel de B. En 1.26.2, B obtient `The variable secret is not defined`, le modèle ne voit ni `XYZ` ni « SET secret », et A garde sa propre variable |
-| L'agent passé à `GradioUI` n'est plus modifié (copie par session) | **VÉRIFIÉ** : agent d'origine après les 3 messages : 6 étapes + `secret` dans l'exécuteur en 1.26.1, 0 étape et pas de `secret` en 1.26.2 |
-| « `launch()` now defaults to `share=False` » | **VÉRIFIÉ** (signature) : `True` en 1.26.1 → `False` en 1.26.2 |
-| `ValueError` pour un exécuteur perso (ou distant) | **VÉRIFIÉ** pour un exécuteur perso (sous-classe de `LocalPythonExecutor`), y compris s'il est seulement dans un sous-agent géré. Exécuteurs E2B/Docker/Modal **NON VÉRIFIÉ** (non installés) |
-| `GradioUI(lambda: CodeAgent(...))` accepté | **VÉRIFIÉ** en 1.26.2 ; en 1.26.1 : `AttributeError: 'function' object has no attribute 'name'` |
-| `app.py` de `agent.save()` définit `create_agent()` sans agent au niveau module | **VÉRIFIÉ** : 1.26.1 a `agent_demo = CodeAgent(` au niveau module ; 1.26.2 a `def create_agent():` et `GradioUI(create_agent).launch()` |
-| Extra `mcp` épinglé `mcp<2`, `transformers!=5.13.0` | **VÉRIFIÉ** (métadonnées du paquet installé) |
-| « cleaned up when Gradio deletes the session, about one hour after its tab is closed » ; dossiers d'upload par session | **NON VÉRIFIÉ** (non testés) |
+| Avant, `args` levait `KeyError: 'properties'` pour `{}` et `{"type":"object"}` | **VÉRIFIÉ** (1.9.6, les deux schémas) |
+| Après, `args` « returns `{}` for those schemas instead of raising » | **VÉRIFIÉ** (1.9.7) |
+| `invoke`, `tool_call_schema`, `convert_to_openai_tool` fonctionnaient déjà, la sérialisation ne change pas | **VÉRIFIÉ** : sorties identiques en 1.9.6 et 1.9.7 pour les 4 schémas |
+| Cas d'usage réel : outil MCP sans argument chargé par langchain-mcp-adapters | **VÉRIFIÉ** : `KeyError 'properties'` en 1.9.6, `{}` en 1.9.7, et l'appel `ainvoke` renvoie `pong` dans les deux |
+| (cas limite) `"properties": null` | **NON VÉRIFIÉ** comme correctif : `args` vaut `None` dans les deux versions (pas d'erreur, mais pas `{}`) |
 
-**Commandes et sorties** (`logs/smol.log`, verbatim)
+**Commandes et sorties** (`logs/lcc.log`, verbatim)
 
 ```
-$ uv venv -q -p 3.13 v262 && uv pip install -q --python v262/bin/python 'smolagents[gradio]==1.26.2' && uv venv -q -p 3.13 v261 && uv pip install -q --python v261/bin/python 'smolagents[gradio]==1.26.1' && for v in v262 v261; do $v/bin/python -c 'import importlib.metadata as m;print(m.version("smolagents"), m.version("gradio"))'; done
+$ cd /tmp/veille-work-2026-12-27/lcc && v1.9.6/bin/python -I scripts/args.py
 [exit=0]
-1.26.2 6.34.0
-1.26.1 6.34.0
+langchain-core 1.9.6
+== type-object {'type': 'object'}
+  args             -> KeyError: 'properties'
+  invoke           -> 'ok {}'
+  tool_call_schema -> {'type': 'object', 'description': 'outil'}
+  openai params    -> {'type': 'object'}
+== vide {}
+  args             -> KeyError: 'properties'
+  invoke           -> 'ok {}'
+  tool_call_schema -> {'description': 'outil'}
+  openai params    -> {}
+== avec-props {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q']}
+  args             -> {'q': {'type': 'string'}}
+  invoke           -> "ok {'q': 'x'}"
+  tool_call_schema -> {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q'], 'description': 'outil'}
+  openai params    -> {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q']}
+== props-null {'type': 'object', 'properties': None}
+  args             -> None
+  invoke           -> 'ok {}'
+  tool_call_schema -> {'type': 'object', 'properties': None, 'description': 'outil'}
+  openai params    -> {'type': 'object', 'properties': None}
 
-$ export GRADIO_ANALYTICS_ENABLED=False HF_HUB_OFFLINE=1; for v in v261 v262; do timeout 120 $v/bin/python -I scripts/sessions.py 786${v: -1} $PWD/scripts 2>&1 | grep -viE 'warn'; done
+$ cd /tmp/veille-work-2026-12-27/lcc && v1.9.7/bin/python -I scripts/args.py
 [exit=0]
-smolagents 1.26.1
-A SET -> tions': []}, {'content': '**Final answer:**\nok\n', 'role': 'assistant', 'metadata': {'status': 'done'}, 'options': []}]
-B GET -> , {'content': '**Final answer:**\nXYZ-SESSION-A\n', 'role': 'assistant', 'metadata': {'status': 'done'}, 'options': []}]
-A GET -> , {'content': '**Final answer:**\nXYZ-SESSION-A\n', 'role': 'assistant', 'metadata': {'status': 'done'}, 'options': []}]
-XYZ vu par le modèle à l'appel de B : True | mémoire de B contient 'SET secret' : True
-agent d'origine : étapes en mémoire = 6 | variable 'secret' dans l'exécuteur d'origine : True
-Closing server running on port: 7861
-smolagents 1.26.2
-A SET -> tions': []}, {'content': '**Final answer:**\nok\n', 'role': 'assistant', 'metadata': {'status': 'done'}, 'options': []}]
-Code execution failed at line 'try:
-    r = secret
-except NameError:
-    r = "ABSENT"' due to: InterpreterError: The variable `secret` is not 
-defined.
-Code execution failed at line 'try:
-    r = secret
-except NameError:
-    r = "ABSENT"' due to: InterpreterError: The variable `secret` is not 
-defined.
-Reached max steps.
-B GET -> or:\n    r = "ABSENT"\nfinal_answer(r)\n</code>\n', 'role': 'assistant', 'metadata': {'status': 'done'}, 'options': []}]
-A GET -> , {'content': '**Final answer:**\nXYZ-SESSION-A\n', 'role': 'assistant', 'metadata': {'status': 'done'}, 'options': []}]
-XYZ vu par le modèle à l'appel de B : False | mémoire de B contient 'SET secret' : False
-agent d'origine : étapes en mémoire = 0 | variable 'secret' dans l'exécuteur d'origine : False
-Closing server running on port: 7862
+langchain-core 1.9.7
+== type-object {'type': 'object'}
+  args             -> {}
+  invoke           -> 'ok {}'
+  tool_call_schema -> {'type': 'object', 'description': 'outil'}
+  openai params    -> {'type': 'object'}
+== vide {}
+  args             -> {}
+  invoke           -> 'ok {}'
+  tool_call_schema -> {'description': 'outil'}
+  openai params    -> {}
+== avec-props {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q']}
+  args             -> {'q': {'type': 'string'}}
+  invoke           -> "ok {'q': 'x'}"
+  tool_call_schema -> {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q'], 'description': 'outil'}
+  openai params    -> {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q']}
+== props-null {'type': 'object', 'properties': None}
+  args             -> None
+  invoke           -> 'ok {}'
+  tool_call_schema -> {'type': 'object', 'properties': None, 'description': 'outil'}
+  openai params    -> {'type': 'object', 'properties': None}
+
+$ cd /tmp/veille-work-2026-12-27/lcc && VIRTUAL_ENV=v1.9.6 uv pip list -q 2>/dev/null | grep -E '^(langchain-core|langchain-mcp-adapters|mcp) ' && v1.9.6/bin/python -I scripts/adapters.py
+[exit=0]
+langchain-core            1.9.6
+langchain-mcp-adapters    0.3.2
+mcp                       1.30.0
+langchain-core 1.9.6 | outil ping | args_schema {'type': 'object'}
+args -> KeyError 'properties'
+ainvoke -> [{'type': 'text', 'text': 'pong', 'id': 'lc_808bb399-9ee4-4fcf-8510-38e23e672060'}]
+
+$ cd /tmp/veille-work-2026-12-27/lcc && VIRTUAL_ENV=v1.9.7 uv pip list -q 2>/dev/null | grep -E '^(langchain-core|langchain-mcp-adapters|mcp) ' && v1.9.7/bin/python -I scripts/adapters.py
+[exit=0]
+langchain-core            1.9.7
+langchain-mcp-adapters    0.3.2
+mcp                       1.30.0
+langchain-core 1.9.7 | outil ping | args_schema {'type': 'object'}
+args -> {}
+ainvoke -> [{'type': 'text', 'text': 'pong', 'id': 'lc_6c11b064-dc08-478f-9b53-f34c004f7eb6'}]
 ```
 
-(En 1.26.2, l'exécuteur local lève `InterpreterError` et non `NameError`, donc mon `try/except` ne rattrape pas l'erreur et B finit en « Reached max steps ». Ça ne change pas le résultat : la variable de A n'existe pas dans la session B.)
+**Erreur de ma part, premier passage** : j'avais d'abord installé `langchain-mcp-adapters==0.3.0`, ce qui a fait résoudre `mcp 2.4.1`. L'import échoue alors dans les deux venvs : `ImportError: cannot import name 'RequestContext' from 'mcp.shared.context'` (traceback dans `logs/lcc.log`). Le `[exit=0]` de ces deux blocs est celui du `grep` final, enchaîné après un `;`, pas celui du script Python. J'ai corrigé en passant à la dernière version, 0.3.2, qui déclare `mcp<2.0.0`, et en épinglant `mcp<2`. À retenir : **langchain-mcp-adapters (dernière version 0.3.2, 2026-08-06) n'est pas compatible avec le SDK mcp 2.x**.
 
-```
-$ for v in v261 v262; do rm -rf out-$v; $v/bin/python -I scripts/edge.py $PWD/scripts out-$v 2>&1 | grep -vi warn; done
-[exit=0]
-smolagents 1.26.1
-GradioUI(agent avec exécuteur perso): OK (GradioUI)
-GradioUI(lambda: CodeAgent(...)): AttributeError: 'function' object has no attribute 'name'
-GradioUI(agent dont un sous-agent a un exécuteur perso): OK (GradioUI)
-GradioUI(ToolCallingAgent): OK (GradioUI)
-launch() share par défaut : True
-This agent has step_callbacks: they will be ignored by this method. 1
-app.py : def create_agent = False | 'agent =' au niveau module = False
-extra mcp : ['mcpadapt>=0.1.13; extra == "mcp"', 'mcp; extra == "mcp"']
-extra transformers : ['transformers>=4.0.0; extra == "transformers"']
-smolagents 1.26.2
-GradioUI(agent avec exécuteur perso): ValueError: GradioUI needs one agent per session, and an agent with a remote or custom executor cannot be copied. Pass a function that returns a new agent instead: `GradioU
-GradioUI(lambda: CodeAgent(...)): OK (GradioUI)
-GradioUI(agent dont un sous-agent a un exécuteur perso): ValueError: GradioUI needs one agent per session, and an agent with a remote or custom executor cannot be copied. Pass a function that returns a new agent instead: `GradioU
-GradioUI(ToolCallingAgent): OK (GradioUI)
-launch() share par défaut : False
-This agent has step_callbacks: they will be ignored by this method. 1
-app.py : def create_agent = True | 'agent =' au niveau module = False
-extra mcp : ['mcpadapt>=0.1.13; extra == "mcp"', 'mcp<2; extra == "mcp"']
-extra transformers : ['transformers!=5.13.0,>=4.0.0; extra == "transformers"']
-
-$ grep -nE '^[a-zA-Z_]+ *=|^def |GradioUI' out-v261/app.py out-v262/app.py
-[exit=0]
-out-v261/app.py:3:from smolagents import GradioUI, CodeAgent, Fake
-out-v261/app.py:6:CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-out-v261/app.py:12:model = Fake(
-out-v261/app.py:13:model_id='f',
-out-v261/app.py:16:final_answer = FinalAnswer()
-out-v261/app.py:22:agent_demo = CodeAgent(
-out-v261/app.py:37:    GradioUI(agent_demo).launch()
-out-v262/app.py:3:from smolagents import GradioUI, CodeAgent, Fake
-out-v262/app.py:6:CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-out-v262/app.py:12:model = Fake(
-out-v262/app.py:13:model_id='f',
-out-v262/app.py:16:final_answer = FinalAnswer()
-out-v262/app.py:23:def create_agent():
-out-v262/app.py:42:    GradioUI(create_agent).launch()
-```
-
-(Mon test « 'agent =' au niveau module » cherchait le nom `agent` ; en 1.26.1 la variable s'appelle `agent_demo`, d'où le `False` dans les deux versions. Le `grep` ci-dessus tranche. Autre constat, dans les deux versions : `app.py` importe `Fake` depuis `smolagents`, ce qui casse pour un modèle perso. Non annoncé, hors correctif.)
-
-Note : un premier essai appelait l'API Gradio `/chat`, qui n'existe pas (`ValueError: Cannot find a function with api_name: /chat`, dans les deux versions ; l'API exposée est `/_stream_response`). Un second passage, avec les logs verbeux de l'agent, a été tronqué à 40 lignes ; je l'ai retiré du journal et relancé avec `verbosity_level=0` (bloc ci-dessus). Le bloc `/chat` est resté dans `logs/smol.log`.
-
-**Verdict : PASS.** Fuite entre sessions reproduite en 1.26.1 et corrigée en 1.26.2. Les changements cassants annoncés se comportent comme décrit.
+**Verdict : PASS.** Le correctif annoncé est observé en A/B, y compris sur un vrai outil MCP sans argument.
 
 ---
 
-### 3. LiteLLM 1.115.1 (A/B 1.115.0) : ordre des blocs thinking de Claude, UI admin sur pip
+### 3. crewAI 1.15.55 (A/B 1.15.54) : garde SSRF sur `FileUrl`, déplacée dans crewai-core
 
-- **Sujet** : 5 (passerelle multi-fournisseurs) et 2 (compatibilité Claude). **Ce que ça change pour moi** : avec LiteLLM devant Claude, un tour « thinking → texte → thinking → outil » renvoyait les blocs dans le mauvais ordre au tour suivant. L'API répond alors 400. La 1.115.1 (ou la 1.114.3, selon les notes) corrige ça sans rien changer côté client. **Effort** : 10 min (mise à jour de version).
-- **Source** : https://github.com/BerriAI/litellm/releases/tag/v1.115.1 (« 25 Dec, 02:10 »), entrées « Fixed 400 `Invalid signature in thinking block` when Claude thinks again after text, then calls a tool » (#60994, #61090, #61320) et « Fixed `/ui` returning 404 on pip installs because the package had no Admin UI files, broken since v1.114.0 » (#60755). Détail de la PR https://github.com/BerriAI/litellm/pull/60994 : le texte est découpé à l'endroit où le 2e bloc thinking a été écrit ; « `text_offset` is never sent upstream » ; offsets d'exemple « `[None, 127]` ». PyPI : **2026-12-25T02:09:01Z**.
-- **Prérequis** : `uv venv -q -p 3.13 v1151 && uv pip install -q --python v1151/bin/python 'litellm[proxy]==1.115.1'`, et la même chose avec `1.115.0` dans `v1150`. Faux serveur Anthropic `scripts/fakeanth.py` sur 127.0.0.1:8901 (lancé avec `v1151/bin/python -I scripts/fakeanth.py 8901 $PWD/reqs.jsonl &`). Il rend thinking A / « Texte-1. » / thinking B / « Texte-2. » / tool_use au 1er tour, enregistre chaque requête et ne vérifie pas les signatures. Le proxy a besoin d'une `master_key` (voir plus bas) : clé aléatoire jetable dans `cfg.yaml`, non reproduite ici.
+- **Sujets** : 5 (concurrent des frameworks d'agents) et 3 (sandbox / garde-fous). **Ce que ça change pour moi** : en ≤ 1.15.54, une URL de fichier fournie par un utilisateur ou par le modèle (`FileUrl`) pouvait lire un service interne ou un endpoint de métadonnées, y compris via une redirection. Si un client utilise crewAI avec des fichiers en entrée, il faut passer en 1.15.55. **Effort** : 15 min (mise à jour + revue des variables `CREWAI_TOOLS_*` éventuelles).
+- **Source** : https://github.com/crewAIInc/crewAI/releases/tag/1.15.55 (page des releases : « 26 Dec 22:01 »). Entrées « Fetch FileUrl and spreadsheet URLs through the SSRF guard » et « Move the SSRF guard to crewai-core and refuse hidden hosts » (aucun numéro de PR affiché). PyPI `crewai` / `crewai-core` / `crewai-files` 1.15.55 : **2026-12-26T22:02:38Z** / 22:02:46Z / 22:02:50Z ; 1.15.54 : 2026-12-19T01:13:42Z.
+- **Prérequis** : `uv venv -p 3.13 v<v> && VIRTUAL_ENV=v<v> uv pip install crewai==<v> crewai-core==<v> crewai-files==<v> crewai-tools==<v>` pour `<v>` = 1.15.54 et 1.15.55.
+- **Lecture du code (diff des paquets installés)** : en 1.15.54, `FileUrl.read()` appelait `httpx.get(self.url, follow_redirects=True)` sans contrôle. En 1.15.55, il passe par `crewai_core.security.safe_requests.safe_get_bounded`, et `aread()` appelle `read()` dans un thread. `is_blocked_ip` ajoute `or addr.is_multicast`. `validate_url` refuse un `\` dans `netloc`. En 1.15.54, la garde se trouvait dans `crewai_tools.security`.
+- **Méthode** : `scripts/srv.py` est un serveur HTTP sur 127.0.0.1. `/secret.txt` y renvoie un canary et `/redir` redirige (302) vers `http://127.0.0.1:<port>/secret.txt`. `scripts/fileurl.sh <v>` lance `FileUrl.read()` / `aread()` dans 4 configurations d'environnement, puis compte les requêtes reçues. `scripts/guard.py` appelle `is_blocked_ip` et `validate_url` directement.
 
 **Affirmations et résultat**
 
-| Affirmation (notes / PR #60994) | Étiquette |
+| Affirmation (notes de version / docstring) | Étiquette |
 |---|---|
-| Un bloc thinking écrit après du texte porte `text_offset` = longueur du texte qui précède | **VÉRIFIÉ** : `[('SIG-A', None), ('SIG-B', 9)]` en 1.115.1 (« Texte-1. » = 9 car.) ; `None, None` en 1.115.0 |
-| Au tour suivant, les blocs repartent dans l'ordre où Claude les a écrits | **VÉRIFIÉ** : 1.115.0 envoie `thinking A, thinking B, text 'Texte-1. Texte-2.', tool_use` (l'ordre qui provoque le 400) ; 1.115.1 envoie `thinking A, text 'Texte-1. ', thinking B, text 'Texte-2.', tool_use` |
-| « `text_offset` is never sent upstream » | **VÉRIFIÉ** : absent de la requête dans les deux versions |
-| Le 400 « Invalid signature » réel disparaît | **NON VÉRIFIÉ** : pas d'appel à l'API Anthropic réelle (le faux serveur ne valide pas les signatures) |
-| Chemin `/v1/responses`, Vertex, Bedrock | **NON VÉRIFIÉ** (seul `litellm.completion` vers `anthropic/` a été testé) |
-| `/ui` ne répond plus 404 sur une installation pip | **VÉRIFIÉ** : 0 fichier d'UI dans le paquet 1.115.0 et `/ui` → 404 ; 994 fichiers dont `index.html` en 1.115.1 et `/ui` → 200 |
+| « Fetch FileUrl … URLs through the SSRF guard » | **VÉRIFIÉ** : en 1.15.54, `read` et `aread` vers 127.0.0.1 et localhost renvoient le canary ; en 1.15.55, `ValueError … resolves to private/reserved IP 127.0.0.1` |
+| Docstring 1.15.55 : « every redirect hop is re-checked » | **VÉRIFIÉ** : avec `localhost` en liste blanche, `/redir` → 127.0.0.1 est refusé au 2e saut. Le serveur ne reçoit que la requête `/redir` (2 hits `/redir` et 5 hits `/secret.txt` au total, cohérent avec les seuls cas autorisés). En 1.15.54, le canary est lu |
+| Liste blanche `CREWAI_TOOLS_ALLOWED_PRIVATE_HOSTS` : nom exact, jamais une IP | **VÉRIFIÉ** : `localhost` est autorisé, `127.0.0.1` reste refusé |
+| `CREWAI_TOOLS_FORCE_SAFE_PATHS` l'emporte sur l'échappatoire `CREWAI_TOOLS_ALLOW_UNSAFE_PATHS` | **VÉRIFIÉ** (1.15.55) : message `ignoring CREWAI_TOOLS_ALLOW_UNSAFE_PATHS` et refus ; sans FORCE, l'échappatoire autorise tout. En 1.15.54, aucune de ces variables ne change quoi que ce soit pour `FileUrl` (tout est lu) |
+| Multicast refusé (`is_multicast`, nouveau) | **VÉRIFIÉ** : 224.0.0.1, 239.255.255.250, ff02::1, ff05::2, `::ffff:224.0.0.1` sont autorisés en 1.15.54 et bloqués en 1.15.55 ; 8.8.8.8 et 2606:4700::1111 restent autorisés |
+| « refuse hidden hosts » (antislash dans l'hôte, `http://127.0.0.1\@example.com/`) | **VÉRIFIÉ** pour 1.15.55 (`URL has a backslash in its host`). **NON VÉRIFIÉ** comme contournement en 1.15.54 : sans DNS ici, 1.15.54 refuse aussi, mais pour une autre raison (`Could not resolve hostname: 'example.com'`) |
+| Spreadsheet URLs, traces sans identifiants, clés hors des checkpoints, OAuth2 audience/issuer | **NON VÉRIFIÉ** (non testés) |
 
-Cas limite (non annoncé) : si le client raccourcit `content` (« OK », 2 car.) alors que `text_offset` vaut 9, la 1.115.1 ne plante pas. Elle envoie `thinking A, text 'OK', thinking B, tool_use` : le texte entier passe avant le 2e bloc thinking.
-
-**Commandes et sorties** (`logs/llm.log`, verbatim)
+**Commandes et sorties** (`logs/crew.log`, verbatim ; les lignes d'erreur sont coupées à 150 caractères par le script)
 
 ```
-$ uv venv -q -p 3.13 v1151 && uv pip install -q --python v1151/bin/python 'litellm[proxy]==1.115.1' && uv venv -q -p 3.13 v1150 && uv pip install -q --python v1150/bin/python 'litellm[proxy]==1.115.0' && for v in v1151 v1150; do $v/bin/python -c 'import importlib.metadata as m;print(m.version("litellm"))'; done
+$ scripts/fileurl.sh 1.15.54
 [exit=0]
-1.115.1
-1.115.0
+## sans variable
+crewai 1.15.54 | crewai-files 1.15.54 | env: {}
+  read 127.0.0.1/secret.txt          -> LU b'CANARY-INTERNE-42'
+  aread 127.0.0.1/secret.txt         -> LU b'CANARY-INTERNE-42'
+  read localhost/secret.txt          -> LU b'CANARY-INTERNE-42'
+  read localhost/redir -> 127.0.0.1  -> LU b'CANARY-INTERNE-42'
+## liste blanche localhost
+crewai 1.15.54 | crewai-files 1.15.54 | env: {'CREWAI_TOOLS_ALLOWED_PRIVATE_HOSTS': 'localhost'}
+  read 127.0.0.1/secret.txt          -> LU b'CANARY-INTERNE-42'
+  aread 127.0.0.1/secret.txt         -> LU b'CANARY-INTERNE-42'
+  read localhost/secret.txt          -> LU b'CANARY-INTERNE-42'
+  read localhost/redir -> 127.0.0.1  -> LU b'CANARY-INTERNE-42'
+## échappatoire ALLOW_UNSAFE_PATHS=true
+crewai 1.15.54 | crewai-files 1.15.54 | env: {'CREWAI_TOOLS_ALLOW_UNSAFE_PATHS': 'true'}
+  read 127.0.0.1/secret.txt          -> LU b'CANARY-INTERNE-42'
+  aread 127.0.0.1/secret.txt         -> LU b'CANARY-INTERNE-42'
+  read localhost/secret.txt          -> LU b'CANARY-INTERNE-42'
+  read localhost/redir -> 127.0.0.1  -> LU b'CANARY-INTERNE-42'
+## échappatoire + FORCE_SAFE_PATHS=true
+crewai 1.15.54 | crewai-files 1.15.54 | env: {'CREWAI_TOOLS_ALLOW_UNSAFE_PATHS': 'true', 'CREWAI_TOOLS_FORCE_SAFE_PATHS': 'true'}
+  read 127.0.0.1/secret.txt          -> LU b'CANARY-INTERNE-42'
+  aread 127.0.0.1/secret.txt         -> LU b'CANARY-INTERNE-42'
+  read localhost/secret.txt          -> LU b'CANARY-INTERNE-42'
+  read localhost/redir -> 127.0.0.1  -> LU b'CANARY-INTERNE-42'
+## requêtes reçues par le serveur :
+      4 HIT /redir
+     16 HIT /secret.txt
 
-$ for v in v1150 v1151; do $v/bin/python -I scripts/thinking.py 8901 $PWD/reqs.jsonl 2>&1 | grep -v -i warn; done
+$ scripts/fileurl.sh 1.15.55
 [exit=0]
-litellm 1.115.0
-tour 1 content = 'Texte-1. Texte-2.'
-tour 1 thinking_blocks = [('SIG-A', None), ('SIG-B', None)]
-tour 2 bloc assistant envoyé à Anthropic = [('thinking', 'SIG-A'), ('thinking', 'SIG-B'), ('text', 'Texte-1. Texte-2.'), ('tool_use', 'meteo')]
-text_offset envoyé en amont : False
-tour 2 réponse = fin
-litellm 1.115.1
-tour 1 content = 'Texte-1. Texte-2.'
-tour 1 thinking_blocks = [('SIG-A', None), ('SIG-B', 9)]
-tour 2 bloc assistant envoyé à Anthropic = [('thinking', 'SIG-A'), ('text', 'Texte-1. '), ('thinking', 'SIG-B'), ('text', 'Texte-2.'), ('tool_use', 'meteo')]
-text_offset envoyé en amont : False
-tour 2 réponse = fin
+## sans variable
+crewai 1.15.55 | crewai-files 1.15.55 | env: {}
+  read 127.0.0.1/secret.txt          -> ValueError: URL 'http://127.0.0.1:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  aread 127.0.0.1/secret.txt         -> ValueError: URL 'http://127.0.0.1:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  read localhost/secret.txt          -> ValueError: URL 'http://localhost:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  read localhost/redir -> 127.0.0.1  -> ValueError: URL 'http://localhost:18257/redir' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_UNSAF
+## liste blanche localhost
+crewai 1.15.55 | crewai-files 1.15.55 | env: {'CREWAI_TOOLS_ALLOWED_PRIVATE_HOSTS': 'localhost'}
+  read 127.0.0.1/secret.txt          -> ValueError: URL 'http://127.0.0.1:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  aread 127.0.0.1/secret.txt         -> ValueError: URL 'http://127.0.0.1:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  read localhost/secret.txt          -> LU b'CANARY-INTERNE-42'
+  read localhost/redir -> 127.0.0.1  -> ValueError: URL 'http://127.0.0.1:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+## échappatoire ALLOW_UNSAFE_PATHS=true
+crewai 1.15.55 | crewai-files 1.15.55 | env: {'CREWAI_TOOLS_ALLOW_UNSAFE_PATHS': 'true'}
+  read 127.0.0.1/secret.txt          -> LU b'CANARY-INTERNE-42'
+  aread 127.0.0.1/secret.txt         -> LU b'CANARY-INTERNE-42'
+  read localhost/secret.txt          -> LU b'CANARY-INTERNE-42'
+  read localhost/redir -> 127.0.0.1  -> LU b'CANARY-INTERNE-42'
+## échappatoire + FORCE_SAFE_PATHS=true
+CREWAI_TOOLS_FORCE_SAFE_PATHS is set; ignoring CREWAI_TOOLS_ALLOW_UNSAFE_PATHS
+CREWAI_TOOLS_FORCE_SAFE_PATHS is set; ignoring CREWAI_TOOLS_ALLOW_UNSAFE_PATHS
+CREWAI_TOOLS_FORCE_SAFE_PATHS is set; ignoring CREWAI_TOOLS_ALLOW_UNSAFE_PATHS
+CREWAI_TOOLS_FORCE_SAFE_PATHS is set; ignoring CREWAI_TOOLS_ALLOW_UNSAFE_PATHS
+crewai 1.15.55 | crewai-files 1.15.55 | env: {'CREWAI_TOOLS_ALLOW_UNSAFE_PATHS': 'true', 'CREWAI_TOOLS_FORCE_SAFE_PATHS': 'true'}
+  read 127.0.0.1/secret.txt          -> ValueError: URL 'http://127.0.0.1:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  aread 127.0.0.1/secret.txt         -> ValueError: URL 'http://127.0.0.1:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  read localhost/secret.txt          -> ValueError: URL 'http://localhost:18257/secret.txt' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_
+  read localhost/redir -> 127.0.0.1  -> ValueError: URL 'http://localhost:18257/redir' resolves to private/reserved IP 127.0.0.1. Access to internal networks is not allowed. Set CREWAI_TOOLS_ALLOW_UNSAF
+## requêtes reçues par le serveur :
+      2 HIT /redir
+      5 HIT /secret.txt
+```
 
-$ for v in v1150 v1151; do $v/bin/python -I scripts/offset_edge.py 8901 $PWD/reqs.jsonl 2>&1 | grep -v -i warn; done
+Le `[exit=0]` est celui de `fileurl.sh`. Les refus sont des exceptions capturées et affichées par `fileurl.py`.
+
+```
+$ cd /tmp/veille-work-2026-12-27/crew && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-27/crew v1.15.54/bin/python -I scripts/guard.py
 [exit=0]
-1.115.0 content raccourci → envoyé : [('thinking', 'SIG-A'), ('thinking', 'SIG-B'), ('text', 'OK'), ('tool_use', 'meteo')]
-1.115.1 content raccourci → envoyé : [('thinking', 'SIG-A'), ('text', 'OK'), ('thinking', 'SIG-B'), ('tool_use', 'meteo')]
+crewai-core 1.15.54 | module crewai_tools.security
+  224.0.0.1                                autorisé
+  239.255.255.250                          autorisé
+  ff02::1                                  autorisé
+  ff05::2                                  autorisé
+  ::ffff:224.0.0.1                         autorisé
+  127.0.0.1                                BLOQUÉ
+  2002:a9fe:a9fe::                         BLOQUÉ
+  2001:0:4136:e378:8000:63bf:5601:5601     BLOQUÉ
+  8.8.8.8                                  autorisé
+  2606:4700::1111                          autorisé
+  validate_url 'http://127.0.0.1\\@example.com/'    -> ValueError: Could not resolve hostname: 'example.com'
+  validate_url 'http://8.8.8.8\\@example.com/'      -> ValueError: Could not resolve hostname: 'example.com'
+  validate_url 'http://8.8.8.8/'                    -> accepté
+  validate_url 'http://224.0.0.1/'                  -> accepté
+
+$ cd /tmp/veille-work-2026-12-27/crew && env -i PATH=/usr/bin:/bin HOME=/tmp/veille-work-2026-12-27/crew v1.15.55/bin/python -I scripts/guard.py
+[exit=0]
+crewai-core 1.15.55 | module crewai_core.security
+  224.0.0.1                                BLOQUÉ
+  239.255.255.250                          BLOQUÉ
+  ff02::1                                  BLOQUÉ
+  ff05::2                                  BLOQUÉ
+  ::ffff:224.0.0.1                         BLOQUÉ
+  127.0.0.1                                BLOQUÉ
+  2002:a9fe:a9fe::                         BLOQUÉ
+  2001:0:4136:e378:8000:63bf:5601:5601     BLOQUÉ
+  8.8.8.8                                  autorisé
+  2606:4700::1111                          autorisé
+  validate_url 'http://127.0.0.1\\@example.com/'    -> ValueError: URL has a backslash in its host: 'http://127.0.0.1\@example.com/'
+  validate_url 'http://8.8.8.8\\@example.com/'      -> ValueError: URL has a backslash in its host: 'http://8.8.8.8\@example.com/'
+  validate_url 'http://8.8.8.8/'                    -> accepté
+  validate_url 'http://224.0.0.1/'                  -> ValueError: URL 'http://224.0.0.1/' resolves to private/reserved IP 224.0.0.1. Access to internal networks is not allowed.
 ```
 
-Note : un premier passage de `thinking.py` lisait un autre fichier que celui où le faux serveur écrivait. Il s'est terminé sur `IndexError: list index out of range` après le tour 1. Le bloc est resté dans `logs/llm.log`, et les lignes du tour 1 y sont identiques à celles ci-dessus.
+En comparaison avec Inspector (test 1) : la garde de crewAI bloque déjà Teredo et 6to4 en entier, dans les deux versions.
 
-`/ui` (`scripts/ui.sh` : compte les fichiers de `litellm/proxy/_experimental/out`, lance `litellm --config cfg.yaml`, interroge `/ui`) :
-
-```
-$ scripts/ui.sh v1150 4050; scripts/ui.sh v1151 4051
-[exit=3]
-v1150 : fichiers sous proxy/_experimental/out = 0, index.html = non
-v1150 : GET /ui → 000 ; GET /ui/ → 000 ; /health/liveliness → 
-scripts/ui.sh: line 10: kill: (2249) - No such process
-v1151 : fichiers sous proxy/_experimental/out = 994, index.html = oui
-v1151 : GET /ui → 000 ; GET /ui/ → 000 ; /health/liveliness → 
-scripts/ui.sh: line 10: kill: (2384) - No such process
-
-$ # cfg.yaml : ajout d'une master_key locale jetable (valeur aléatoire, non reproduite ici) ; le proxy refusait de démarrer sans elle
-scripts/ui.sh v1150 4052; scripts/ui.sh v1151 4053
-[exit=143]
-v1150 : fichiers sous proxy/_experimental/out = 0, index.html = non
-v1150 : GET /ui → 404 ; GET /ui/ → 404 ; /health/liveliness → "I'm alive!"
-v1151 : fichiers sous proxy/_experimental/out = 994, index.html = oui
-v1151 : GET /ui → 200 ; GET /ui/ → 200 ; /health/liveliness → "I'm alive!"
-```
-
-Au 1er passage, le proxy 1.115.1 a refusé de démarrer (`proxy-v1151.log` : « UnsafeMasterKeyError: LiteLLM proxy refused to start: no master key is set, so every request would be accepted without authentication »). Le log 1.115.0 de ce passage a été écrasé : cause **NON VÉRIFIÉE** pour cette version, même symptôme (`000`). `[exit=143]` vient du `wait` sur le proxy arrêté par `kill` (SIGTERM) en fin de script, pas d'un échec du test.
-
-**Verdict : PASS.** L'ordre des blocs et `text_offset` sont conformes à la PR en A/B. `/ui` est corrigé. Le 400 réel n'a pas été rejoué faute d'appel API.
+**Verdict : PASS.** `FileUrl` passe désormais par la garde SSRF, redirections comprises, et le multicast et l'antislash sont refusés. Seul le contournement par antislash en 1.15.54 n'a pas pu être démontré (pas de DNS).
 
 ---
 
@@ -342,30 +414,32 @@ Au 1er passage, le proxy 1.115.1 a refusé de démarrer (`proxy-v1151.log` : « 
 
 | Élément | Version, date, source | Statut |
 |---|---|---|
-| Hermes Agent | v1.1.1 (release du 24 Dec 2026) ; https://github.com/NousResearch/hermes-agent/releases | NON TESTÉ : patch pour la connexion des apps Hermes Mobile à une passerelle v1.1.0 (lu le 2026-12-25). Pas d'app mobile ici. **Ça touche une décision** : si une passerelle v1.1.0 sert l'app mobile, passer en v1.1.1. |
+| MCP Inspector v1 | 1.0.10 (npm 2026-12-26T01:33:52Z) ; https://github.com/modelcontextprotocol/inspector/releases | NON TESTÉ : version de sécurité de la branche v1 (focus clavier des MCP Apps, identifiants OAuth plus envoyés à un autre serveur d'autorisation, mêmes formes IPv6). Les notes annoncent la **fin de vie de v1 le 2027-01-01**. **Ça touche une décision** : tout ce qui utilise encore Inspector 1.x doit passer en 2.x cette semaine. |
+| deepagents | 0.7.57 (PyPI 2026-12-26T23:43:12Z) ; https://github.com/langchain-ai/deepagents/releases | NON TESTÉ : « Resolve available context before asking » (#8889), trop vague pour un test ciblé ; wcmatch plafonné `<12.0`. Minimums relevés à langchain-core 1.9.7 et langgraph 1.3.6. |
+| Hermes Agent | canaris `v1.1.1` des 25 et 26 déc. 2026 ; https://github.com/NousResearch/hermes-agent/releases | NON TESTÉ : builds canari, pas de release stable depuis v1.1.1 (24 déc.). Points notables : garde de compaction automatique, passerelle qui démarre sans attendre la découverte MCP, cron qui propose de répéter une tâche terminée. |
+| langchain-mcp-adapters | 0.3.2 (PyPI 2026-08-06, **hors fenêtre**) ; https://pypi.org/project/langchain-mcp-adapters/ | NON TESTÉ comme nouveauté, gardé pour mémoire : observé pendant le test 2, il exige `mcp<2`. Avec la 0.3.0 et mcp 2.4.1, l'import échoue (`ImportError … RequestContext`). **Ça touche une décision** : pas de SDK mcp 2.x dans un projet LangGraph qui charge des outils MCP par cet adaptateur. |
 | vLLM | 0.36.0 (PyPI 2026-12-25T10:16:47Z) ; https://pypi.org/project/vllm/0.36.0/ | NON TESTÉ : sujet 7, veille seulement (pas de GPU). Notes de version non lues. |
-| LangSmith SDK Python | 0.18.3 (PyPI 2026-12-23T21:50:02Z) ; https://pypi.org/project/langsmith/0.18.3/ | NON TESTÉ : page de release GitHub `v0.18.3` en 404, notes non trouvées. |
-| Claude Code / Agent SDK | 2.1.358 / TS 0.3.358 (npm 2026-12-24T03:45:46Z / 03:48:44Z) ; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md | NON TESTÉ : aucune nouvelle version depuis le run d'hier. La seule entrée concerne Windows. |
-| MCP Inspector | 2.20.0 (npm 2026-12-18T08:04:10Z, **8 jours**, hors fenêtre de 7 jours) ; https://github.com/modelcontextprotocol/inspector/releases | NON TESTÉ : gardé pour mémoire parce qu'il était déjà au Radar le 2026-12-21 et le 2026-12-24 (correctif de téléchargement de fichier par une MCP App). Pas de nouvelle version stable depuis. |
+
+Claude Code / Agent SDK : pas de nouvelle version depuis 2.1.358 / 0.3.358 (npm 2026-12-24), déjà au Radar hier.
 
 ## Limites
 
 - **Pas de GPU** : aucun test de performance. vLLM (sujet 7) reste au Radar.
-- **Aucun appel de modèle réel** : Codex est testé via `codex sandbox` (sans modèle). smolagents utilise un modèle factice, et LiteLLM un faux serveur Anthropic local qui ne valide pas les signatures. Le 400 « Invalid signature » n'a donc pas été rejoué contre l'API réelle.
-- **Codex** : le correctif des runs concurrents (#68890) n'a pas été reproduit (24/24 OK dans les deux versions). L'approbation automatique par défaut et le suivi des tâches MCP demandent un modèle : non testés. Le cas « alias en lecture » du test amont ne montre pas d'écart avec ma configuration (`extends = ":read-only"`).
-- **smolagents** : exécuteurs E2B/Docker/Modal/Blaxel non installés, donc seul le refus d'un exécuteur perso est vérifié. Nettoyage des sessions après une heure non testé.
-- **LiteLLM** : seul `litellm.completion` vers `anthropic/` a été testé (pas `/v1/responses`, Vertex ni Bedrock). La cause de l'échec de démarrage du proxy 1.115.0 au 1er passage n'est pas vérifiée (log écrasé).
-- **Notes de version** : lues via WebFetch, qui résume ; les citations peuvent ne pas être littérales. L'année des pages de release GitHub n'est pas affichée : les dates complètes viennent de PyPI et npm.
-- Erreurs de ma part pendant les tests (API Gradio `/chat`, chemin du journal des requêtes, `: >` sous `sh`) : signalées dans chaque section, sans effet sur les verdicts.
+- **Aucun appel de modèle réel** : serveurs MCP et HTTP factices en local.
+- **Inspector** : la garde est testée en isolant la fonction `isBlockedAddress` du bundle, pas de bout en bout (pas de vraie connexion vers des adresses de métadonnées). UI web (focus clavier, téléchargements) et Server Cards non testées. Teredo n'est pas bloqué, mais je n'ai pas évalué si une connexion réelle par ce chemin serait possible.
+- **langchain-core** : seul `StructuredTool` avec un schéma dict a été testé. `BM25ToolRetriever` (l'issue d'origine) n'a pas été lancé.
+- **crewAI** : sans DNS public, le contournement par antislash en 1.15.54 n'est pas démontré. Les autres correctifs de la release (spreadsheet, traces, checkpoints, OAuth2) n'ont pas été testés.
+- **Notes de version** : lues via WebFetch, qui résume ; les citations peuvent ne pas être littérales. L'année n'est pas affichée sur les pages de release GitHub : les dates complètes viennent de PyPI et npm.
+- Erreur de ma part (langchain-mcp-adapters 0.3.0 + mcp 2.x au 1er passage) : signalée dans le test 2, sans effet sur le verdict.
 
 ## Sécurité
 
 - Aucune TENTATIVE D'INJECTION relevée dans les pages, notes de version, PR ou sorties lues.
-- Tous les tests ont tourné dans `/tmp/veille-work-2026-12-26/`. `CODEX_HOME` pointait vers des dossiers jetables. Aucun fichier d'identifiants ni variable d'environnement secrète n'a été lu. La `master_key` LiteLLM est une valeur aléatoire jetable créée pour le test : elle n'apparaît pas dans ce rapport, et la copie de `cfg.yaml` la remplace par un gabarit. La chaîne `fake-key` est une fausse clé envoyée à un serveur local.
+- Tous les tests ont tourné dans `/tmp/veille-work-2026-12-27/`, avec `env -i` pour les exécutions Python et Node. Aucun fichier d'identifiants ni variable d'environnement secrète n'a été lu. Les variables `CREWAI_TOOLS_*` affichées sont celles que j'ai posées pour le test. `CANARY-INTERNE-42` est une valeur factice.
 
 ## Sources
 
-- Codex 0.180.0 : https://github.com/openai/codex/releases/tag/rust-v0.180.0 (23 Dec) ; https://github.com/openai/codex/pull/68907 (fusionnée le 2026-12-17) ; https://github.com/openai/codex/pull/68890 ; https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/linux-sandbox/tests/suite/denied_files_tests.rs ; npm `@openai/codex` 0.180.0 2026-12-23T01:52:57Z, 0.179.0 2026-12-17T23:07:06Z (lus le 2026-12-26).
-- smolagents 1.26.2 : https://github.com/huggingface/smolagents/releases/tag/v1.26.2 (24 Dec) ; https://pypi.org/project/smolagents/1.26.2/ (2026-12-24T09:11:50Z).
-- LiteLLM 1.115.1 : https://github.com/BerriAI/litellm/releases/tag/v1.115.1 (25 Dec) ; https://github.com/BerriAI/litellm/pull/60994 ; https://pypi.org/project/litellm/1.115.1/ (2026-12-25T02:09:01Z), 1.115.0 (2026-12-22T21:48:39Z).
-- Radar : https://github.com/NousResearch/hermes-agent/releases (v1.1.1, 24 Dec) ; https://pypi.org/project/vllm/0.36.0/ (2026-12-25) ; https://pypi.org/project/langsmith/0.18.3/ (2026-12-23) ; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md (2.1.358, 2026-12-24) ; https://github.com/modelcontextprotocol/inspector/releases (2.20.0, 2026-12-18).
+- MCP Inspector 2.21.0 : https://github.com/modelcontextprotocol/inspector/releases/tag/2.21.0 (26 Dec) ; https://github.com/modelcontextprotocol/inspector/pull/3406 ; https://github.com/modelcontextprotocol/inspector/pull/3349 (fusionnée le 2026-12-20) ; npm `@modelcontextprotocol/inspector` 2.21.0 2026-12-26T07:10:59Z, 2.20.0 2026-12-18T08:04:10Z (lus le 2026-12-27).
+- langchain-core 1.9.7 : https://github.com/langchain-ai/langchain/releases (langchain-core==1.9.7, 26 Dec) ; https://github.com/langchain-ai/langchain/pull/39916 (fusionnée le 2026-12-26) ; https://pypi.org/project/langchain-core/1.9.7/ (2026-12-26T22:42:50Z) ; https://pypi.org/project/langchain-mcp-adapters/0.3.2/ (2026-08-06).
+- crewAI 1.15.55 : https://github.com/crewAIInc/crewAI/releases/tag/1.15.55 (26 Dec 22:01) ; https://pypi.org/project/crewai/1.15.55/ (2026-12-26T22:02:38Z) ; https://pypi.org/project/crewai-core/1.15.55/ ; https://pypi.org/project/crewai-files/1.15.55/.
+- Radar : https://github.com/modelcontextprotocol/inspector/releases (1.0.10, 2026-12-26) ; https://github.com/langchain-ai/deepagents/releases (0.7.57, 2026-12-26) ; https://github.com/NousResearch/hermes-agent/releases (canaris 25-26 déc. 2026) ; https://pypi.org/project/vllm/0.36.0/ (2026-12-25) ; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md (2.1.358, 2026-12-24).
